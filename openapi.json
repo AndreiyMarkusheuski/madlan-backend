@@ -2,13 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Madlan API",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/api/health": {
       "get": {
         "operationId": "getHealth",
-        "summary": "Check live database and cache connectivity",
+        "summary": "Check database and cache connectivity",
         "responses": {
           "200": {
             "description": "Ready, optionally without cache",
@@ -90,7 +90,10 @@
                     },
                     "postgres": {
                       "type": "string",
-                      "const": "down"
+                      "enum": [
+                        "up",
+                        "down"
+                      ]
                     },
                     "redis": {
                       "type": "string",
@@ -98,6 +101,207 @@
                         "up",
                         "down"
                       ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/deals/import": {
+      "post": {
+        "summary": "Import a CSV file into the local development database",
+        "operationId": "importDeals",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Valid rows processed. Existing deal IDs are skipped.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "rawRows",
+                    "uniqueIds",
+                    "inserted",
+                    "existing",
+                    "duplicateRows",
+                    "conflictingIds",
+                    "invalidRows",
+                    "excludedRows",
+                    "errors",
+                    "pricePerSqmDiscrepancies"
+                  ],
+                  "properties": {
+                    "rawRows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "uniqueIds": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "inserted": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "existing": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "duplicateRows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "conflictingIds": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "invalidRows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "excludedRows": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "row",
+                          "reasons"
+                        ],
+                        "properties": {
+                          "row": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "Logical record number including header, skipping blank lines"
+                          },
+                          "reasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "pricePerSqmDiscrepancies": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed CSV or invalid file upload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "File larger than 2 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Expected multipart/form-data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database write failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Browser Origin header rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string"
                     }
                   }
                 }

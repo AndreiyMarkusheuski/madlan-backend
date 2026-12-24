@@ -1,0 +1,26 @@
+{
+  "info": {
+    "name": "Madlan local API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Import test deals",
+      "request": {
+        "method": "POST",
+        "url": "http://127.0.0.1:3001/api/deals/import",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": null
+            }
+          ]
+        },
+        "description": "Select one UTF-8 CSV under Body \u2192 form-data \u2192 file. Existing deal IDs are skipped."
+      }
+    }
+  ]
+}

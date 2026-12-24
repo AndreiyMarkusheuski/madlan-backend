@@ -1,6 +1,11 @@
 name: madlan-dev
 services:
+  postgres:
+    ports:
+      - "127.0.0.1:5433:5432"
   api:
+    environment:
+      ENABLE_DEAL_IMPORT: "true"
     build:
       target: dev
     volumes:

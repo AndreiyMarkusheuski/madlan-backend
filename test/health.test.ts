@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildApp } from '../src/app.js';
+import { createHealthService } from '../src/services/health.js';
 
 test('health reports healthy dependencies', async () => {
   const app = buildApp({
@@ -15,7 +16,7 @@ test('health reports healthy dependencies', async () => {
 
 test('health degrades when Redis is unavailable', async () => {
   const app = buildApp({
-    postgres: { query: async () => ({}) },
+    postgres: { query: async () => ({ rows: [{}] }) },
     redis: { ping: async () => { throw new Error('private connection detail'); } },
   });
   const response = await app.inject({ method: 'GET', url: '/api/health' });
@@ -50,7 +51,7 @@ test('health is unavailable when PostgreSQL check times out', async () => {
 
 test('health treats a non-PONG Redis response as unavailable', async () => {
   const app = buildApp({
-    postgres: { query: async () => ({}) },
+    postgres: { query: async () => ({ rows: [{}] }) },
     redis: { ping: async () => 'NOPE' },
   });
   const response = await app.inject({ method: 'GET', url: '/api/health' });
@@ -66,10 +67,23 @@ test('concurrent checks share one stalled ping and release it on timeout', async
     ping: async () => { calls++; return new Promise<string>(() => {}); },
     reset: () => { resets++; },
   };
-  const app = buildApp({ postgres: { query: async () => ({}) }, redis, timeoutMs: 30 });
+  const app = buildApp({ postgres: { query: async () => ({ rows: [{}] }) }, redis, timeoutMs: 30 });
   const results = await Promise.all([app.inject('/api/health'), app.inject('/api/health')]);
   assert.deepEqual(results.map(r => r.json().status), ['degraded', 'degraded']);
   assert.equal(calls, 1);
   assert.equal(resets, 1);
   await app.close();
+});
+
+test('an empty Deal table is ready for the first upload', async () => {
+  const app = buildApp({ postgres: { query: async () => ({ rows: [] }) }, redis: { ping: async () => 'PONG' } });
+  const result = await app.inject('/api/health');
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.json().postgres, 'up');
+  await app.close();
+});
+
+test('health service tolerates an unavailable cache', async () => {
+  const check = createHealthService({ postgres: async () => 'ready', redis: async () => false });
+  assert.deepEqual(await check(), { status: 'degraded', postgres: 'up', redis: 'down' });
 });
