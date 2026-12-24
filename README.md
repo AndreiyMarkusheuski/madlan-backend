@@ -36,7 +36,16 @@ docker compose ps
 docker compose exec -T postgres psql -U postgres -d madlan -c 'SELECT current_database(), current_user'
 ```
 
-Check the project name and database before deploying migrations. Development uses madlan-dev on port 3001. The production build uses madlan on port 3000. Each has a separate volume. Only web publishes a port. Use the job configuration only for one-off commands. The job receives migration credentials. The API role can read and insert deals. The migration keeps existing deals and removes the version tables. It stops if more than one historical dataset exists.
+Check the project name and database before deploying migrations. Development uses madlan-dev on web port 3001 and publishes PostgreSQL only on `127.0.0.1:5433`; the production build uses madlan on web port 3000 and does not publish PostgreSQL. Each has a separate volume. Containers use `postgres:5432`; host tools such as Prisma Studio use `127.0.0.1:5433`. Use the job configuration only for one-off migration commands. The job receives migration credentials. The API role can read and insert deals. The migration keeps existing deals and removes the version tables. It stops if more than one historical dataset exists.
+
+For Prisma CLI or Studio running directly on macOS, set `DATABASE_URL` to the host address first. Use the `APP_PASSWORD` value from `.env`:
+
+```sh
+export DATABASE_URL='postgresql://madlan_app:<APP_PASSWORD>@127.0.0.1:5433/madlan?connection_limit=5&connect_timeout=2&pool_timeout=2'
+npx prisma studio
+```
+
+Replace `<APP_PASSWORD>` with the local value; do not commit it. The API's Compose environment continues to use the internal `postgres:5432` address.
 
 ```sh
 COMPOSE_FILE="$JOB_FILES" docker compose run --rm --no-deps job npm run db:deploy
