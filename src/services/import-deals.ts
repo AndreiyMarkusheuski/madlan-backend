@@ -1,5 +1,5 @@
-import type { Deal } from '../domain/deals.js';
-import { normalize } from '../import/normalize.js';
+import type { Deal } from '../schemas/deal.js';
+import { normalize } from '../helpers/normalize.js';
 
 export type InsertDeals = (deals: Deal[]) => Promise<number>;
 

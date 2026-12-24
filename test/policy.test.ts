@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { eligibleForRecommendation, comparisonPrice, matchesRequiredFeature } from '../src/domain/deals.js';
+import { eligibleForRecommendation, comparisonPrice, matchesRequiredFeature } from '../src/helpers/deals.js';
 
 test('keep low prices and unknown areas, exclude zero from both uses', () => {
   assert.equal(eligibleForRecommendation({ priceNis: 0 }), false);

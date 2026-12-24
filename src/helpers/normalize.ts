@@ -1,7 +1,7 @@
 import { parseCsv } from './csv.js';
 import { normalizeRow } from './row.js';
 import type { NormalizedRow } from './row.js';
-import type { Deal } from '../domain/deals.js';
+import type { Deal } from '../schemas/deal.js';
 import type { NormalizedDataset } from './types.js';
 
 export function normalize(input: Buffer): NormalizedDataset {

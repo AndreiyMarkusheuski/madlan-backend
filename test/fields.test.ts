@@ -8,8 +8,8 @@ import {
   parseNumber,
   parsePrice,
   parseRooms,
-} from '../src/import/fields.js';
-import { CONDITIONS, PROPERTY_TYPES, SOURCES } from '../src/import/dictionaries.js';
+} from '../src/helpers/fields.js';
+import { CONDITIONS, PROPERTY_TYPES, SOURCES } from '../src/helpers/dictionaries.js';
 
 test('field dictionaries retain known categories and city aliases', () => {
   assert.equal(normalizeCity(' TEL AVIV-YAFO '), 'תל אביב-יפו');

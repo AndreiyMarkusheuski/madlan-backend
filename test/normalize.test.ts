@@ -1,8 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { normalize } from '../src/import/normalize.js';
+import { normalize } from '../src/helpers/normalize.js';
 
-import { headers, type CsvRow } from '../src/import/csv.js';
+import { headers, type CsvRow } from '../src/helpers/csv.js';
 
 const header = headers.join(',');
 const row = (id: string, changes: Partial<CsvRow> = {}) => {

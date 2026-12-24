@@ -9,16 +9,18 @@ Fastify handles CSV uploads using a service with an injected insert function. Te
 | Location | Responsibility |
 |---|---|
 | `src/server.ts` | Read configuration, start the server and close resources on shutdown. |
-| `src/app.ts` | Assemble Fastify, wire services and register routes. |
-| `src/routes/` | Register endpoints, multipart limits and error handlers. |
-| `src/controllers/` | Validate upload envelopes, invoke services and map results and errors to HTTP responses. |
-| `src/services/` | Coordinate use cases, including readiness and deal import. |
-| `src/domain/` | Keep deal eligibility, feature matching and comparison arithmetic independent of I/O. |
-| `src/import/` | Parse CSV, normalize fields, select unique deals and report row errors. |
-| `src/infrastructure/` | Implement PostgreSQL and Redis probes and Prisma inserts. |
-| `src/utils/` | Share general utilities such as deadlines. Keep CSV helpers with the importer. |
+| `src/app.ts` | Assemble Fastify, register Prisma and Redis plugins, and register routes. |
+| `src/plugins/` | Integrate Prisma and Redis clients with Fastify. |
+| `src/routes/` | Register HTTP operations and route-level limits and error handling. |
+| `src/controllers/` | Validate request envelopes, invoke services, and map results and errors to responses. |
+| `src/services/` | Coordinate use cases such as readiness, deal import, and search. |
+| `src/helpers/` | Keep CSV parsing, normalization, field rules, eligibility, and comparison functions pure. |
+| `src/schemas/` | Define deal and search validation schemas. |
+| `src/utils/` | Share general utilities such as deadlines. |
 
-For a new API operation, define the contract in OpenAPI and register the route in `app.ts`. Put business decisions in a service or domain function. Supply database operations through the service's dependency parameters. ESLint checks direct imports across these boundaries.
+Automated tests cover small functions and business validation with fixtures and mocked dependencies. They do not issue HTTP requests, connect to a database, or read `openapi.json`. The OpenAPI document is maintained manually and reviewed against routes and schemas. Verify endpoint behavior manually in Compose.
+
+For a new API operation, update the manually maintained OpenAPI document and register the route in `app.ts`. Put business decisions in a service or pure helper. Supply database operations through the service's dependency parameters. Review endpoint behavior and the contract manually; there is no automated OpenAPI consistency test. ESLint checks direct imports across module boundaries.
 
 ## First run and data updates
 
@@ -68,19 +70,9 @@ docker compose exec -T api sh -ec 'npm run lint && npm run typecheck && npm test
 docker compose exec -T web sh -ec 'npm run lint && npm run typecheck && npm test'
 ```
 
-For the storage test use only the development project. Create madlan_test once with `docker compose exec -T postgres createdb -U postgres madlan_test`. Run the following with the development exports above.
-
-```sh
-COMPOSE_FILE="$JOB_FILES" docker compose run --rm --no-deps job sh -ec '
-  export TEST_DATABASE_URL="$(echo "$DATABASE_URL" | sed "s@/madlan?@/madlan_test?@")"
-  export DATABASE_URL="$TEST_DATABASE_URL"
-  node -e "if (new URL(process.env.DATABASE_URL).pathname !== \"/madlan_test\") process.exit(1)"
-  npm run db:deploy && ./node_modules/.bin/tsx --test test/storage.test.ts'
-```
-
 Rebuild after changes to dependencies, tests, scripts or configuration. Run `docker compose stop` to stop the selected stack without deleting data.
 
-Run local checks before opening a PR into develop. CI builds each repository independently and runs tests without network access. The smoke script additionally checks both repositories together on the host.
+Run local checks before opening a PR into develop. CI builds each repository independently and runs unit tests without network access. Run `scripts/smoke.sh` manually against the selected Compose stack to check service health, the web proxy, and the health endpoint; use `scripts/recovery.sh` only for deliberate manual outage checks.
 
 For a deliberate interruption test run `sh scripts/recovery.sh` with the dev stack healthy. It stops and restarts only the dev Redis and PostgreSQL services and checks HTTP status transitions through Next.js.
 

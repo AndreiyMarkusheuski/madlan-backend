@@ -10,7 +10,7 @@ import {
   isInt32,
 } from './fields.js';
 import { clean, optional } from './text.js';
-import type { Deal } from '../domain/deals.js';
+import { dealSchema, type Deal } from '../schemas/deal.js';
 
 const PRICE_PER_SQM_TOLERANCE_NIS = 1;
 
@@ -59,7 +59,7 @@ export function normalizeRow(row: CsvRow): NormalizedRow {
   const source = optional(row.source);
   let deal: Deal | null = null;
   if (!reasons.length && rooms !== null && price !== null && dealDate !== null) {
-    deal = {
+    const candidate = {
       dealId: id,
       city,
       neighborhood: optional(row.neighborhood),
@@ -79,6 +79,12 @@ export function normalizeRow(row: CsvRow): NormalizedRow {
       priceNis: price,
       source: source && SOURCES.has(source) ? source : null,
     };
+    const result = dealSchema.safeParse(candidate);
+    if (result.success) deal = result.data;
+    else for (const issue of result.error.issues) {
+      const field = String(issue.path[0]).replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+      if (!reasons.includes(field)) reasons.push(field);
+    }
   }
   return {
     id,

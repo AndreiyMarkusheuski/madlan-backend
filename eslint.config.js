@@ -24,12 +24,13 @@ export default tseslint.config(
     rules: { '@typescript-eslint/no-explicit-any': 'error' },
   },
   boundaries(['src/routes/**/*.ts'], databaseClients, ['infrastructure', 'import']),
-  boundaries(['src/services/**/*.ts'], [...databaseClients, 'fastify'], ['routes', 'infrastructure']),
+  boundaries(['src/services/**/*.ts'], ['pg', 'redis', 'fastify', { name: '@prisma/client', allowTypeImports: true }], ['routes', 'infrastructure']),
   boundaries(
-    ['src/import/**/*.ts'],
+    ['src/helpers/**/*.ts'],
     [...databaseClients, 'fastify'],
     ['routes', 'services', 'infrastructure'],
   ),
-  boundaries(['src/{domain,utils}/**/*.ts'], [...databaseClients, 'fastify', 'csv-parse/sync'],
-    ['routes', 'services', 'infrastructure', 'import']),
+  boundaries(['src/plugins/**/*.ts'], [], ['routes', 'controllers', 'services', 'helpers']),
+  boundaries(['src/{schemas,utils}/**/*.ts'], [...databaseClients, 'fastify', 'csv-parse/sync'],
+    ['routes', 'services', 'infrastructure', 'import', 'plugins']),
 );
