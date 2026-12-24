@@ -1,4 +1,4 @@
-import type { Deal } from '../domain/deals.js';
+import type { Deal } from '../schemas/deal.js';
 
 export type Report = {
   rawRows: number;

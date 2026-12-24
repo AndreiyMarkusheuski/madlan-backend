@@ -1,5 +1,4 @@
-import { createClient } from 'redis';
-import type { HealthProbes } from '../services/health.js';
+import type { HealthProbes } from './health.js';
 import { withinTimeout } from '../utils/timeout.js';
 
 export interface HealthDependencies {
@@ -26,21 +25,3 @@ export function createHealthProbes(dependencies: HealthDependencies): HealthProb
   };
 }
 
-export function createRedisProbe(host: string, password?: string) {
-  const client = createClient({
-    socket: { host, connectTimeout: 1500, reconnectStrategy: false },
-    disableOfflineQueue: true,
-    password: password || undefined,
-  });
-  client.on('error', () => undefined);
-  const reset = () => {
-    if (client.isOpen) void client.disconnect().catch(() => undefined);
-  };
-  return {
-    async ping() {
-      if (!client.isOpen) await client.connect();
-      return client.ping();
-    },
-    reset,
-  };
-}

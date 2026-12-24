@@ -1,15 +1,16 @@
-import { registerImportRoute } from './routes/import-deals.js';
-import type { InsertDeals } from './services/import-deals.js';
-import Fastify from 'fastify';
-import { createHealthProbes, type HealthDependencies } from './infrastructure/health.js';
+import Fastify, { type FastifyServerOptions } from 'fastify';
+import { prismaPlugin } from './plugins/prisma.js';
+import { redisPlugin } from './plugins/redis.js';
 import { registerHealthRoute } from './routes/health.js';
-import { createHealthService } from './services/health.js';
+import { registerImportRoute } from './routes/import-deals.js';
 
-export type { HealthDependencies } from './infrastructure/health.js';
-
-export function buildApp(dependencies: HealthDependencies & { insertDeals?: InsertDeals }) {
-  const app = Fastify({ logger: false });
-  registerHealthRoute(app, createHealthService(createHealthProbes(dependencies)));
-  if (dependencies.insertDeals) app.register(registerImportRoute, { insert: dependencies.insertDeals });
+export function buildApp(options: FastifyServerOptions = {}) {
+  const app = Fastify({ logger: false, ...options });
+  app.register(prismaPlugin);
+  app.register(redisPlugin);
+  app.register(registerHealthRoute, { prefix: '/api' });
+  if (process.env.ENABLE_DEAL_IMPORT === 'true') {
+    app.register(registerImportRoute, { prefix: '/api/deals' });
+  }
   return app;
 }
