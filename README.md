@@ -13,9 +13,9 @@ Fastify handles CSV uploads using a service with an injected insert function. Te
 | `src/plugins/` | Integrate Prisma and Redis clients with Fastify. |
 | `src/routes/` | Register HTTP operations and route-level limits and error handling. |
 | `src/controllers/` | Validate request envelopes, invoke services, and map results and errors to responses. |
-| `src/services/` | Coordinate use cases such as readiness, deal import, and search. |
-| `src/helpers/` | Keep CSV parsing, normalization, field rules, eligibility, and comparison functions pure. |
-| `src/schemas/` | Define deal and search validation schemas. |
+| `src/services/` | Coordinate use cases such as readiness and deal import. |
+| `src/helpers/` | Keep CSV parsing, normalization, and field rules pure. |
+| `src/schemas/` | Define deal validation schemas. |
 | `src/utils/` | Share general utilities such as deadlines. |
 
 Automated tests cover small functions and business validation with fixtures and mocked dependencies. They do not issue HTTP requests, connect to a database, or read `openapi.json`. The OpenAPI document is maintained manually and reviewed against routes and schemas. Verify endpoint behavior manually in Compose.

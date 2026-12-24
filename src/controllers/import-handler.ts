@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-import type { importDeals } from '../services/import-deals.js';
+import { createDealPersistence } from '../services/deal-persistence.js';
+import { importDeals } from '../services/import-deals.js';
 
 class UploadError extends Error {
   constructor(readonly statusCode: number, readonly errorCode: string) {
@@ -31,17 +32,16 @@ async function readUpload(request: FastifyRequest): Promise<Buffer> {
   return file;
 }
 
-export function importController(importFile: (file: Buffer) => ReturnType<typeof importDeals>) {
-  return async (request: FastifyRequest, reply: FastifyReply) => {
-    const file = await readUpload(request);
-    let result: Awaited<ReturnType<typeof importDeals>>;
-    try {
-      result = await importFile(file);
-    } catch {
-      throw new UploadError(503, 'insert_failed');
-    }
-    return reply.code('error' in result ? 400 : 200).send(result);
-  };
+export async function importController(request: FastifyRequest, reply: FastifyReply) {
+  const file = await readUpload(request);
+  let result: Awaited<ReturnType<typeof importDeals>>;
+  try {
+    const insert = createDealPersistence(request.server.prisma);
+    result = await importDeals(file, insert);
+  } catch {
+    throw new UploadError(503, 'insert_failed');
+  }
+  return reply.code('error' in result ? 400 : 200).send(result);
 }
 
 export function importErrorHandler(error: FastifyError, _request: FastifyRequest, reply: FastifyReply) {
