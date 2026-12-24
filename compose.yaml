@@ -45,10 +45,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      PGHOST: postgres
-      PGUSER: madlan_app
-      PGDATABASE: madlan
-      PGPASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+      DATABASE_URL: postgresql://madlan_app:${APP_PASSWORD:?Set APP_PASSWORD}@postgres:5432/madlan?connection_limit=5&connect_timeout=2&pool_timeout=2
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
     healthcheck:

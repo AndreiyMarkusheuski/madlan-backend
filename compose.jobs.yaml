@@ -1,0 +1,8 @@
+services:
+  job:
+    profiles: [jobs]
+    build:
+      context: .
+      target: dev
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/madlan?connection_limit=3
