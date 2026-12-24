@@ -1,0 +1,19 @@
+name: Checks
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --target dev -t madlan-check .
+      - run: docker run --rm --network none madlan-check sh -ec 'npm run lint && npm run typecheck && npm test'
+      - run: docker build --target runtime -t madlan-runtime .

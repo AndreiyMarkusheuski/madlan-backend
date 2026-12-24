@@ -1,0 +1,111 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Madlan API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Check live database and cache connectivity",
+        "responses": {
+          "200": {
+            "description": "Ready, optionally without cache",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "status",
+                        "postgres",
+                        "redis"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "ok"
+                        },
+                        "postgres": {
+                          "type": "string",
+                          "const": "up"
+                        },
+                        "redis": {
+                          "type": "string",
+                          "enum": [
+                            "up"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "status",
+                        "postgres",
+                        "redis"
+                      ],
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "const": "degraded"
+                        },
+                        "postgres": {
+                          "type": "string",
+                          "const": "up"
+                        },
+                        "redis": {
+                          "type": "string",
+                          "enum": [
+                            "down"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status",
+                    "postgres",
+                    "redis"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "unavailable"
+                    },
+                    "postgres": {
+                      "type": "string",
+                      "const": "down"
+                    },
+                    "redis": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "down"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
