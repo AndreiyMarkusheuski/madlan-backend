@@ -1,0 +1,14 @@
+name: madlan-dev
+services:
+  api:
+    build:
+      target: dev
+    volumes:
+      - ./src:/app/src:ro
+  web:
+    build:
+      target: dev
+    ports: !override
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ../madlan-frontend/app:/app/app:ro
