@@ -1,4 +1,5 @@
 import { RECOMMENDATION_CONFIG } from '../config/recommendations.js';
+import { DeepSeekError } from '../errors/deep-seek-error.js';
 
 import {
   toRecommendationCandidate,
@@ -221,7 +222,18 @@ export async function resolveRecommendations<
         analysis,
       },
     };
-  } catch {
+  } catch (error) {
+    console.warn('[recommendations] AI fallback', {
+      code: error instanceof DeepSeekError
+        ? error.code
+        : 'unexpected_error',
+      errorName: error instanceof Error
+        ? error.name
+        : 'UnknownError',
+      candidateCount: candidates.length,
+      matchingCount: ranked.length,
+    });
+
     return {
       recommendations: fallback,
       reasons,
