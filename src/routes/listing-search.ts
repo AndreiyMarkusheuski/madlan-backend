@@ -19,21 +19,23 @@ interface ListingSearchRouteOptions {
 export const listingSearchRoutes:
   FastifyPluginAsync<ListingSearchRouteOptions> =
   async (app, options) => {
-    const routeOptions = {
-      config: {
-        rateLimit: RATE_LIMIT_CONFIG.search,
-      },
-    };
-
     app.post(
       '/results',
-      routeOptions,
+      {
+        config: {
+          rateLimit: RATE_LIMIT_CONFIG.results,
+        },
+      },
       createResultsController(options.results),
     );
 
     app.post(
       '/recommendations',
-      routeOptions,
+      {
+        config: {
+          rateLimit: RATE_LIMIT_CONFIG.recommendations,
+        },
+      },
       createRecommendationsController(
         options.recommendations,
       ),
