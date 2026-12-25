@@ -1,0 +1,72 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Deal {
+  id            Int           @id @default(autoincrement())
+  dealId        String        @unique
+  city          String
+  neighborhood  String?
+  street        String?
+  propertyType  String
+  rooms         Float
+  sizeSqm       Float?
+  floor         Int?
+  totalFloors   Int?
+  yearBuilt     Int?
+  condition     String?
+  hasElevator   Boolean?
+  hasParking    Boolean?
+  hasBalcony    Boolean?
+  hasSafeRoom   Boolean?
+  dealDate      DateTime      @db.Date
+  datePrecision DatePrecision
+  priceNis      Int
+  source        String?
+
+  @@index([city, propertyType, rooms])
+}
+
+enum DatePrecision {
+  MONTH
+  DAY
+}
+
+model Listing {
+  id           Int      @id @default(autoincrement())
+  listingId    String   @unique
+  sourceDealId String
+  city         String
+  neighborhood String?
+  street       String?
+  propertyType String
+  rooms        Float
+  sizeSqm      Float?
+  floor        Int?
+  totalFloors  Int?
+  yearBuilt    Int?
+  condition    String?
+  hasElevator  Boolean?
+  hasParking   Boolean?
+  hasBalcony   Boolean?
+  hasSafeRoom  Boolean?
+  priceNis     Int
+  description  String
+
+  comparisonLevel             String    @default("unavailable")
+  comparisonRoomsTolerance    Float?
+  comparisonScore             Float?
+  medianPricePerSqmNis        Float?
+  comparableDealsCount        Int       @default(0)
+  comparisonFromDate          DateTime? @db.Date
+  comparisonToDate            DateTime? @db.Date
+  comparableDealIds           String[]  @default([])
+  comparisonUnavailableReason String?
+
+  @@index([city, propertyType, rooms])
+}

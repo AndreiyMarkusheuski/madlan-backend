@@ -1,0 +1,216 @@
+{
+  "info": {
+    "name": "Madlan API",
+    "description": "Real estate search, historical market comparison and AI-assisted recommendations.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3001",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Check application health",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Data import",
+      "description": "Development environment only. Benchmarks are rebuilt automatically when new records are inserted.",
+      "item": [
+        {
+          "name": "Import historical deals",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/deals/import",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null
+                }
+              ]
+            },
+            "description": "Select the historical deals CSV file. Existing deal identifiers are skipped."
+          }
+        },
+        {
+          "name": "Import mock listings",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/import",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": null
+                }
+              ]
+            },
+            "description": "Select the mock listings CSV file. Existing listing identifiers are skipped."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Listing results",
+      "item": [
+        {
+          "name": "Initial search",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/results",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Search without filters using default pagination. Does not invoke AI."
+          }
+        },
+        {
+          "name": "Filtered search",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/results",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"city\": \"חולון\",\n  \"propertyTypes\": [\"דירה\", \"דופלקס\"],\n  \"rooms\": [3, 3.5, 4],\n  \"maxPriceNis\": 3000000,\n  \"page\": 1,\n  \"pageSize\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Filtered search - page 2",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/results",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"city\": \"חולון\",\n  \"propertyTypes\": [\"דירה\", \"דופלקס\"],\n  \"rooms\": [3, 3.5, 4],\n  \"maxPriceNis\": 3000000,\n  \"page\": 2,\n  \"pageSize\": 20\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Reuses cached ranked listings when filters remain unchanged."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Recommendations",
+      "item": [
+        {
+          "name": "Default recommendations",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/recommendations",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Returns up to three scored listings without invoking AI."
+          }
+        },
+        {
+          "name": "Filtered recommendations",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/recommendations",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"city\": \"חולון\",\n  \"propertyTypes\": [\"דירה\", \"דופלקס\"],\n  \"rooms\": [3, 3.5, 4],\n  \"maxPriceNis\": 3000000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Personalized recommendations",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/listings/recommendations",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"city\": \"חולון\",\n  \"propertyTypes\": [\"דירה\", \"דופלקס\"],\n  \"rooms\": [3, 3.5, 4],\n  \"maxPriceNis\": 3000000,\n  \"strategy\": \"עדיפות לחניה, מעלית ומרפסת\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "May invoke DeepSeek on a cache miss. AI failures return deterministic fallback recommendations."
+          }
+        }
+      ]
+    }
+  ]
+}

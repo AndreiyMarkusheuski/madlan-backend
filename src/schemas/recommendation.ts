@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+export const recommendationSchema = z.strictObject({
+  listingId: z.string().min(1).max(160),
+
+  reason: z.string().trim().min(1).max(1000),
+});
+
+export const recommendationAnalysisSchema = z.strictObject({
+  recommendations: z.array(
+    recommendationSchema,
+  ).min(1).max(3),
+}).refine(
+  ({ recommendations }) =>
+    new Set(
+      recommendations.map(({ listingId }) => listingId),
+    ).size === recommendations.length,
+  {
+    path: ['recommendations'],
+    message: 'Recommendation IDs must be unique',
+  },
+);
+
+export type Recommendation = z.infer<
+  typeof recommendationSchema
+>;
+
+export type RecommendationAnalysis = z.infer<
+  typeof recommendationAnalysisSchema
+>;
