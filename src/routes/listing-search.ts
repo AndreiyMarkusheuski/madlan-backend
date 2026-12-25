@@ -1,8 +1,10 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import {
-  createSearchController,
-  type ListingSearch,
+  createResultsController,
+  createRecommendationsController,
+  type ListingResults,
+  type ListingRecommendations,
 } from '../controllers/listing-search.js';
 
 import {
@@ -10,19 +12,32 @@ import {
 } from '../config/rate-limit.js';
 
 interface ListingSearchRouteOptions {
-  search?: ListingSearch;
+  results?: ListingResults;
+  recommendations?: ListingRecommendations;
 }
 
 export const listingSearchRoutes:
   FastifyPluginAsync<ListingSearchRouteOptions> =
   async (app, options) => {
     app.post(
-      '/search',
+      '/results',
       {
         config: {
-          rateLimit: RATE_LIMIT_CONFIG.search,
+          rateLimit: RATE_LIMIT_CONFIG.results,
         },
       },
-      createSearchController(options.search),
+      createResultsController(options.results),
+    );
+
+    app.post(
+      '/recommendations',
+      {
+        config: {
+          rateLimit: RATE_LIMIT_CONFIG.recommendations,
+        },
+      },
+      createRecommendationsController(
+        options.recommendations,
+      ),
     );
   };

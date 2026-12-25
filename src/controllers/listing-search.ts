@@ -3,25 +3,38 @@ import type {
   FastifyRequest,
 } from 'fastify';
 
+import type { z } from 'zod';
+
 import { env } from '../config/env.js';
 
 import { AppError } from '../errors/app-error.js';
 import { ERROR_CODES } from '../errors/error-codes.js';
 
-import { createDealRepository } from '../repositories/deal.js';
-import { createListingRepository } from '../repositories/listing.js';
+import {
+  createListingRepository,
+} from '../repositories/listing.js';
 
 import {
-  searchFiltersSchema,
-  type SearchFiltersRequest,
-} from '../schemas/search-filters.js';
+  listingResultsRequestSchema,
+  listingResultsResponseSchema,
+  type ListingResultsRequest,
+  type ListingResultsResponse,
+} from '../schemas/listing-results.js';
 
 import {
-  listingSearchResponseSchema,
-  type ListingSearchResponse,
-} from '../schemas/listing-search.js';
+  listingRecommendationsRequestSchema,
+  listingRecommendationsResponseSchema,
+  type ListingRecommendationsRequest,
+  type ListingRecommendationsResponse,
+} from '../schemas/listing-recommendations.js';
 
-import { searchListings } from '../services/listing-search.js';
+import {
+  searchListingResults,
+} from '../services/listing-results.js';
+
+import {
+  searchRecommendations,
+} from '../services/search-recommendations.js';
 
 import {
   createDeepSeekClient,
@@ -31,61 +44,114 @@ import {
   generateRecommendations,
 } from '../services/deep-seek/actions.js';
 
-export type ListingSearch = (
-  filters: SearchFiltersRequest,
+type SearchHandler<TRequest, TResponse> = (
+  filters: TRequest,
   request: FastifyRequest,
-) => Promise<ListingSearchResponse>;
+) => Promise<TResponse>;
+
+export type ListingResults = SearchHandler<
+  ListingResultsRequest,
+  ListingResultsResponse
+>;
+
+export type ListingRecommendations = SearchHandler<
+  ListingRecommendationsRequest,
+  ListingRecommendationsResponse
+>;
 
 const deepSeek = createDeepSeekClient({
   key: env.deepSeekApiKey ?? '',
   model: env.deepSeekModel,
 });
 
-const defaultSearch: ListingSearch = (filters, request) => {
-  const prisma = request.server.prisma;
+const defaultResults: ListingResults = (
+  filters,
+  request,
+) => searchListingResults(filters, {
+  listings: createListingRepository(
+    request.server.prisma,
+  ),
 
-  return searchListings(filters, {
-    listings: createListingRepository(prisma),
-    deals: createDealRepository(prisma),
+  cache: request.server.cache,
+});
 
-    cache: request.server.cache,
+const defaultRecommendations: ListingRecommendations = (
+  filters,
+  request,
+) => searchRecommendations(filters, {
+  listings: createListingRepository(
+    request.server.prisma,
+  ),
 
-    generateRecommendations: (input) =>
-      generateRecommendations(deepSeek, input),
-  });
-};
+  cache: request.server.cache,
 
-export function createSearchController(
-  search: ListingSearch = defaultSearch,
+  generateRecommendations: (input) =>
+    generateRecommendations(deepSeek, input),
+});
+
+function createController<TRequest, TResponse>(
+  requestSchema: z.ZodType<TRequest>,
+  responseSchema: z.ZodType<TResponse>,
+  handler: SearchHandler<TRequest, TResponse>,
 ) {
   return async (
     request: FastifyRequest,
     reply: FastifyReply,
   ) => {
-    const parsed = searchFiltersSchema.safeParse(request.body);
+    const parsed = requestSchema.safeParse(
+      request.body,
+    );
 
     if (!parsed.success) {
-      throw new AppError(400, ERROR_CODES.INVALID_REQUEST);
+      throw new AppError(
+        400,
+        ERROR_CODES.INVALID_REQUEST,
+      );
     }
 
-    let result: ListingSearchResponse;
+    let result: TResponse;
 
     try {
-      result = await search(parsed.data, request);
+      result = await handler(
+        parsed.data,
+        request,
+      );
     } catch (error) {
       if (error instanceof AppError) {
         throw error;
       }
 
-      throw new AppError(503, ERROR_CODES.SEARCH_UNAVAILABLE, {
-        cause: error,
-      });
+      throw new AppError(
+        503,
+        ERROR_CODES.SEARCH_UNAVAILABLE,
+        {
+          cause: error,
+        },
+      );
     }
 
     return reply.send(
-      listingSearchResponseSchema.parse(result),
+      responseSchema.parse(result),
     );
   };
 }
 
-export const searchController = createSearchController();
+export function createResultsController(
+  search: ListingResults = defaultResults,
+) {
+  return createController(
+    listingResultsRequestSchema,
+    listingResultsResponseSchema,
+    search,
+  );
+}
+
+export function createRecommendationsController(
+  search: ListingRecommendations = defaultRecommendations,
+) {
+  return createController(
+    listingRecommendationsRequestSchema,
+    listingRecommendationsResponseSchema,
+    search,
+  );
+}

@@ -1,231 +1,207 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
-import { rankListings } from '../src/services/listing-ranking.js';
+import {
+  rankListings,
+} from '../src/services/listing-ranking.js';
 
-const listing = (
-  id: string,
+import type {
+  Listing,
+  HistoricalDeal,
+} from '../src/types/listing-ranking.js';
+
+function createListing(
+  listingId: string,
   priceNis: number,
-  neighborhood: string | null = 'A',
-) => ({
-  listingId: id,
-  sourceDealId: `D-${id}`,
-  city: 'חולון',
-  neighborhood,
-  propertyType: 'דירה',
-  rooms: 3,
-  sizeSqm: 100,
-  priceNis,
-  description: 'דירה לדוגמה',
-});
+  overrides: Partial<Listing> = {},
+): Listing {
+  return {
+    listingId,
+    sourceDealId: `source-${listingId}`,
+    city: 'חולון',
+    neighborhood: 'A',
+    propertyType: 'דירה',
+    rooms: 3,
+    sizeSqm: 100,
+    priceNis,
+    description: 'Example listing',
+    ...overrides,
+  };
+}
 
-const deal = (
-  id: string,
+function createDeal(
+  dealId: string,
   priceNis: number,
-  neighborhood: string | null = 'A',
-) => ({
-  dealId: id,
-  city: 'חולון',
-  neighborhood,
-  propertyType: 'דירה',
-  rooms: 3,
-  sizeSqm: 100,
-  priceNis,
-  dealDate: new Date('2020-01-01T00:00:00Z'),
-});
+): HistoricalDeal {
+  return {
+    dealId,
+    city: 'חולון',
+    neighborhood: 'A',
+    propertyType: 'דירה',
+    rooms: 3,
+    sizeSqm: 100,
+    priceNis,
+    dealDate: new Date('2025-01-01'),
+  };
+}
 
-test('ranking excludes source, prefers neighborhood, computes median and full-score formula', () => {
-  const deals = [
-    deal('D-A', 1),
-    ...[1, 2, 3, 4, 5].map((id) =>
-      deal(`N${id}`, 2_000_000),
-    ),
-    ...[1, 2, 3, 4, 5].map((id) =>
-      deal(`C${id}`, 5_000_000, 'B'),
-    ),
-  ];
+const deals = [
+  createDeal('D1', 1_800_000),
+  createDeal('D2', 2_000_000),
+  createDeal('D3', 2_200_000),
+];
 
-  const result = rankListings(
-    [
-      listing('A', 1_600_000),
-      listing('B', 2_000_000),
-    ],
-    deals,
-  );
+test('lower priced comparable listings rank higher', () => {
+  const ranked = rankListings([
+    createListing('expensive', 2_400_000),
+    createListing('cheap', 1_600_000),
+  ], deals);
 
-  assert.equal(result[0].listingId, 'A');
-  assert.equal(result[0].priceScore, 100);
-  assert.equal(result[0].comparisonScore, 70);
-  assert.equal(result[0].score, 91);
+  assert.equal(ranked[0].listingId, 'cheap');
+  assert.equal(ranked[1].listingId, 'expensive');
 
-  assert.equal(result[0].comparison.level, 'neighborhood');
-  assert.equal(result[0].comparison.groupSize, 5);
-
-  assert(
-    !result[0].comparison.comparableDealIds.includes('D-A'),
+  assert.ok(
+    ranked[0].score! > ranked[1].score!,
   );
 });
 
-test('city fallback and unavailable history use neutral 50 without excluding listing', () => {
-  const city = [1, 2, 3, 4, 5].map((id) =>
-    deal(`X${id}`, 2_000_000, 'B'),
-  );
+test('combined score uses price and comparison weights', () => {
+  const ranked = rankListings([
+    createListing('A', 1_600_000),
+    createListing('B', 2_400_000),
+  ], deals, {
+    hasActiveFilters: true,
+  });
 
-  const cityResult = rankListings(
-    [listing('A', 2_000_000)],
-    city,
-  );
+  for (const listing of ranked) {
+    assert.equal(listing.scoreBasis, 'combined');
 
-  assert.equal(cityResult[0].comparison.level, 'city');
+    assert.ok(listing.priceScore !== null);
+    assert.ok(listing.comparisonScore !== null);
+    assert.ok(listing.score !== null);
 
-  const result = rankListings(
-    [listing('A', 2_000_000)],
-    city.slice(0, 4),
-  )[0];
+    const expected =
+      listing.priceScore * 0.7 +
+      listing.comparisonScore * 0.3;
 
-  assert.equal(result.comparison.level, 'unavailable');
-  assert.equal(result.comparisonScore, 50);
-  assert.equal(result.score, 85);
+    assert.ok(
+      Math.abs(listing.score - expected) < 0.01,
+    );
+  }
 });
 
-test('ties sort by stable id and zero prices are excluded', () => {
-  const result = rankListings(
-    [
-      listing('B', 100),
-      listing('A', 100),
-      listing('zero', 0),
-    ],
-    [],
+test('unfiltered search prioritizes historical comparison', () => {
+  const ranked = rankListings([
+    createListing('A', 1_600_000),
+    createListing('B', 2_400_000),
+  ], deals, {
+    hasActiveFilters: false,
+  });
+
+  for (const listing of ranked) {
+    assert.equal(
+      listing.scoreBasis,
+      'neighborhood',
+    );
+
+    assert.equal(
+      listing.score,
+      listing.comparisonScore,
+    );
+  }
+});
+
+test('price score is used when historical comparison is unavailable', () => {
+  const ranked = rankListings([
+    createListing('A', 1_600_000),
+    createListing('B', 2_400_000),
+  ], []);
+
+  for (const listing of ranked) {
+    assert.equal(listing.scoreBasis, 'price');
+    assert.equal(listing.comparisonScore, null);
+    assert.equal(listing.score, listing.priceScore);
+  }
+});
+
+test('historical comparison is used when price score is unavailable', () => {
+  const [listing] = rankListings([
+    createListing('A', 1_600_000),
+  ], deals);
+
+  assert.equal(listing.priceScore, null);
+  assert.equal(listing.scoreBasis, 'neighborhood');
+
+  assert.equal(
+    listing.score,
+    listing.comparisonScore,
   );
+});
+
+test('unavailable scores remain null', () => {
+  const [listing] = rankListings([
+    createListing('A', 1_600_000),
+  ], []);
+
+  assert.equal(listing.priceScore, null);
+  assert.equal(listing.comparisonScore, null);
+  assert.equal(listing.score, null);
+  assert.equal(listing.scoreBasis, 'unavailable');
+});
+
+test('amenities do not modify deterministic ranking scores', () => {
+  const ranked = rankListings([
+    createListing('A', 2_000_000, {
+      hasParking: true,
+      hasElevator: true,
+    }),
+    createListing('B', 2_000_000, {
+      hasParking: false,
+      hasElevator: false,
+    }),
+  ], deals);
+
+  assert.equal(
+    ranked[0].score,
+    ranked[1].score,
+  );
+});
+
+test('equal scores are ordered deterministically by listing ID', () => {
+  const ranked = rankListings([
+    createListing('B', 2_000_000),
+    createListing('A', 2_000_000),
+  ], deals);
 
   assert.deepEqual(
-    result.map(({ listingId }) => listingId),
+    ranked.map(({ listingId }) => listingId),
     ['A', 'B'],
   );
 });
 
-test('preferences improve ranking without excluding listings', () => {
-  const listings = [
-    {
-      ...listing('A', 100),
-      hasParking: false,
-    },
-    {
-      ...listing('B', 100),
-      hasParking: true,
-    },
-  ];
+test('all available scores remain within the supported range', () => {
+  const ranked = rankListings([
+    createListing('A', 100_000),
+    createListing('B', 20_000_000),
+  ], deals);
 
-  const result = rankListings(listings, [], {
-    preferences: {
-      hasParking: true,
-    },
-  });
-
-  assert.equal(result.length, 2);
-  assert.equal(result[0].listingId, 'B');
-  assert.equal(result[0].preferenceScore, 100);
-  assert.equal(result[1].preferenceScore, 0);
+  for (const listing of ranked) {
+    for (const score of [
+      listing.priceScore,
+      listing.comparisonScore,
+      listing.score,
+    ]) {
+      if (score !== null) {
+        assert.ok(score >= 0);
+        assert.ok(score <= 100);
+      }
+    }
+  }
 });
 
-test('preference score reflects partial matches', () => {
-  const result = rankListings(
-    [
-      {
-        ...listing('A', 100),
-        hasParking: true,
-        hasBalcony: false,
-      },
-    ],
+test('empty input returns an empty result', () => {
+  assert.deepEqual(
+    rankListings([], deals),
     [],
-    {
-      preferences: {
-        hasParking: true,
-        hasBalcony: true,
-      },
-    },
   );
-
-  assert.equal(result[0].preferenceScore, 50);
-});
-
-test('unknown amenities do not satisfy preferences', () => {
-  const result = rankListings(
-    [
-      {
-        ...listing('A', 100),
-        hasParking: null,
-      },
-    ],
-    [],
-    {
-      preferences: {
-        hasParking: false,
-      },
-    },
-  );
-
-  assert.equal(result[0].preferenceScore, 0);
-});
-
-test('priorities can change recommendation order', () => {
-  const listings = [
-    {
-      ...listing('A', 1_000_000),
-      sizeSqm: 40,
-    },
-    {
-      ...listing('B', 1_500_000),
-      sizeSqm: 100,
-    },
-  ];
-
-  const deals = [1, 2, 3, 4, 5].map((id) =>
-    deal(`H-${id}`, 2_000_000),
-  );
-
-  const priceFocused = rankListings(
-    listings,
-    deals,
-    {
-      priorities: {
-        price: 'high',
-        marketDiscount: 'low',
-      },
-    },
-  );
-
-  const marketFocused = rankListings(
-    listings,
-    deals,
-    {
-      priorities: {
-        price: 'low',
-        marketDiscount: 'high',
-      },
-    },
-  );
-
-  assert.equal(priceFocused[0].listingId, 'A');
-  assert.equal(marketFocused[0].listingId, 'B');
-});
-
-test('empty personalization preserves default ranking', () => {
-  const listings = [
-    listing('A', 100),
-    listing('B', 200),
-  ];
-
-  const standard = rankListings(listings, []);
-
-  const personalized = rankListings(
-    listings,
-    [],
-    {
-      preferences: {},
-      priorities: {},
-    },
-  );
-
-  assert.deepEqual(personalized, standard);
 });

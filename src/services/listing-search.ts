@@ -1,48 +1,71 @@
 import type { Prisma } from '@prisma/client';
 
-import type { DealRepository } from '../repositories/deal.js';
-import type { ListingRepository } from '../repositories/listing.js';
-
-import type { SearchFiltersRequest } from '../schemas/search-filters.js';
 import type {
-  CachedSearch,
-  ListingSearchResponse,
-} from '../schemas/listing-search.js';
+  ListingRepository,
+} from '../repositories/listing.js';
+
+import type {
+  SearchFiltersRequest,
+} from '../schemas/search-filters.js';
+
+import type {
+  ComparisonResult,
+} from '../types/listing-ranking.js';
 
 import type { Cache } from '../types/cache.js';
 
-import { buildSearchCacheKey } from '../helpers/search-cache-key.js';
-import { createSingleFlight } from '../utils/single-flight.js';
-
-import { rankListings } from './listing-ranking.js';
+import {
+  toListingWithBenchmark,
+} from '../helpers/listing-benchmark.js';
 
 import {
-  resolveRecommendations,
-  type RecommendationGenerator,
+  getHardFilterEntries,
+} from '../helpers/search-identity.js';
+
+import {
+  rankListingsWithBenchmarks,
+} from './listing-ranking.js';
+
+import type {
+  RecommendationGenerator,
 } from './listing-recommendations.js';
-
-import {
-  getSearchGeneration,
-  readSearchCache,
-  writeSearchCache,
-} from './search-cache.js';
 
 export interface SearchDependencies {
   listings: Pick<ListingRepository, 'findMany'>;
-  deals: Pick<DealRepository, 'findHistory'>;
   generateRecommendations?: RecommendationGenerator;
   cache?: Cache;
 }
 
-const runSearch = createSingleFlight<CachedSearch>();
-
 export function buildWhereClause(
   filters: SearchFiltersRequest,
 ): Prisma.ListingWhereInput {
+  const roomConditions: Prisma.ListingWhereInput[] = [];
+
+  if (filters.rooms?.length) {
+    roomConditions.push({
+      rooms: {
+        in: filters.rooms,
+      },
+    });
+  }
+
+  if (filters.roomsAtLeast !== undefined) {
+    roomConditions.push({
+      rooms: {
+        gte: filters.roomsAtLeast,
+      },
+    });
+  }
+
   return {
     city: filters.city,
-    propertyType: filters.propertyType,
     neighborhood: filters.neighborhood,
+
+    propertyType: filters.propertyTypes
+      ? {
+          in: filters.propertyTypes,
+        }
+      : undefined,
 
     priceNis: {
       gt: 0,
@@ -50,10 +73,9 @@ export function buildWhereClause(
       lte: filters.maxPriceNis,
     },
 
-    rooms: {
-      gte: filters.minRooms,
-      lte: filters.maxRooms,
-    },
+    OR: roomConditions.length
+      ? roomConditions
+      : undefined,
 
     sizeSqm:
       filters.minSizeSqm !== undefined ||
@@ -75,7 +97,9 @@ export function buildWhereClause(
 
     yearBuilt:
       filters.minYearBuilt !== undefined
-        ? { gte: filters.minYearBuilt }
+        ? {
+            gte: filters.minYearBuilt,
+          }
         : undefined,
 
     hasElevator: filters.hasElevator,
@@ -85,104 +109,38 @@ export function buildWhereClause(
   };
 }
 
-function paginateSearch(
-  result: CachedSearch,
-  page: number,
-  pageSize: number,
-): ListingSearchResponse {
-  const offset = (page - 1) * pageSize;
-
-  return {
-    ...result,
-    page,
-    pageSize,
-    listings: result.listings.slice(
-      offset,
-      offset + pageSize,
-    ),
-  };
+export function hasActiveFilters(
+  filters: SearchFiltersRequest,
+): boolean {
+  return getHardFilterEntries(filters).length > 0;
 }
 
-async function executeSearch(
+export async function getRankedListings(
   filters: SearchFiltersRequest,
-  dependencies: SearchDependencies,
-): Promise<CachedSearch> {
-  const { city, propertyType } = filters;
+  dependencies: Pick<SearchDependencies, 'listings'>,
+) {
+  const records = await dependencies.listings.findMany(
+    buildWhereClause(filters),
+  );
 
-  const where = buildWhereClause(filters);
+  const mapped = records.map(toListingWithBenchmark);
 
-  const [matchingListings, dealHistory] =
-    await Promise.all([
-      dependencies.listings.findMany(where),
-      dependencies.deals.findHistory(city, propertyType),
-    ]);
+  const listings = mapped.map(
+    ({ listing }) => listing,
+  );
 
-  const ranked = rankListings(
-    matchingListings,
-    dealHistory,
+  const benchmarks = new Map<string, ComparisonResult>(
+    mapped.map(({ listing, benchmark }) => [
+      listing.listingId,
+      benchmark,
+    ]),
+  );
+
+  return rankListingsWithBenchmarks(
+    listings,
+    benchmarks,
     {
-      preferences: filters.preferences,
-      priorities: filters.priorities,
+      hasActiveFilters: hasActiveFilters(filters),
     },
   );
-
-  const {
-    recommendations,
-    aiAnalysis,
-  } = await resolveRecommendations(
-    ranked,
-    filters,
-    dependencies.generateRecommendations,
-  );
-
-  return {
-    dataType: 'mock_historical',
-    matchingCount: ranked.length,
-    listings: ranked,
-    recommendations,
-    aiAnalysis,
-  };
-}
-
-export async function searchListings(
-  filters: SearchFiltersRequest,
-  dependencies: SearchDependencies,
-): Promise<ListingSearchResponse> {
-  const { page, pageSize } = filters;
-  const { cache } = dependencies;
-
-  const generation = await getSearchGeneration(cache);
-
-  if (!cache || !generation) {
-    const result = await executeSearch(
-      filters,
-      dependencies,
-    );
-
-    return paginateSearch(result, page, pageSize);
-  }
-
-  const key = buildSearchCacheKey(
-    filters,
-    generation,
-  );
-
-  const result = await runSearch(key, async () => {
-    const cached = await readSearchCache(cache, key);
-
-    if (cached) {
-      return cached;
-    }
-
-    const result = await executeSearch(
-      filters,
-      dependencies,
-    );
-
-    await writeSearchCache(cache, key, result);
-
-    return result;
-  });
-
-  return paginateSearch(result, page, pageSize);
 }

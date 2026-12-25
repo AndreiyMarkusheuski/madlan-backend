@@ -99,6 +99,12 @@ export function createDeepSeekClient({
       );
     }
 
+    if (!response.ok) {
+      console.warn('[deepseek] Provider HTTP error', {
+        status: response.status,
+      });
+    }
+
     validateStatus(response.status);
 
     let payload: unknown;
@@ -117,6 +123,12 @@ export function createDeepSeekClient({
     const parsed = responseSchema.safeParse(payload);
 
     if (!parsed.success) {
+      console.warn('[deepseek] Invalid response envelope', {
+        issueCodes: parsed.error.issues.map(
+          ({ code }) => code,
+        ),
+      });
+
       throw new DeepSeekError('invalid_response');
     }
 
@@ -127,12 +139,19 @@ export function createDeepSeekClient({
     }
 
     if (choice.finish_reason !== 'stop') {
+      console.warn('[deepseek] Incomplete response', {
+        finishReason: choice.finish_reason,
+        maxTokens: options.maxTokens,
+      });
+
       throw new DeepSeekError('incomplete_response');
     }
 
     const content = choice.message.content;
 
     if (!content?.trim()) {
+      console.warn('[deepseek] Empty response content');
+
       throw new DeepSeekError('invalid_response');
     }
 
@@ -141,12 +160,22 @@ export function createDeepSeekClient({
     try {
       json = JSON.parse(content);
     } catch {
+      console.warn('[deepseek] Invalid JSON content', {
+        contentLength: content.length,
+      });
+
       throw new DeepSeekError('invalid_response');
     }
 
     const result = schema.safeParse(json);
 
     if (!result.success) {
+      console.warn('[deepseek] Response validation failed', {
+        issueCodes: result.error.issues.map(
+          ({ code }) => code,
+        ),
+      });
+
       throw new DeepSeekError('invalid_response');
     }
 

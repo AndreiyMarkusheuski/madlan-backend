@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import { CACHE_CONFIG } from '../config/cache.js';
+import type { z } from 'zod';
 
-import {
-  cachedSearchSchema,
-  type CachedSearch,
-} from '../schemas/listing-search.js';
+import { CACHE_CONFIG } from '../config/cache.js';
 
 import type { Cache } from '../types/cache.js';
 
@@ -54,10 +51,11 @@ export async function invalidateSearchCache(
   );
 }
 
-export async function readSearchCache(
+export async function readSearchCache<T>(
   cache: Cache,
   key: string,
-): Promise<CachedSearch | null> {
+  schema: z.ZodType<T>,
+): Promise<T | null> {
   const raw = await cache.get(key);
 
   if (raw === null) {
@@ -65,28 +63,26 @@ export async function readSearchCache(
   }
 
   try {
-    const parsed = cachedSearchSchema.safeParse(
+    const parsed = schema.safeParse(
       JSON.parse(raw),
     );
 
-    return parsed.success ? parsed.data : null;
+    return parsed.success
+      ? parsed.data
+      : null;
   } catch {
     return null;
   }
 }
 
-export async function writeSearchCache(
+export async function writeSearchCache<T>(
   cache: Cache,
   key: string,
-  result: CachedSearch,
+  value: T,
 ): Promise<void> {
-  if (result.aiAnalysis.status === 'fallback') {
-    return;
-  }
-
   await cache.set(
     key,
-    JSON.stringify(result),
+    JSON.stringify(value),
     CACHE_CONFIG.search.ttlSeconds,
   );
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Madlan API",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/health": {
@@ -308,13 +308,14 @@
               }
             }
           }
-        }
+        },
+        "description": "Development only. When new records are inserted, listing benchmarks are rebuilt in the same database transaction. Search caches are invalidated after commit."
       }
     },
     "/api/listings/import": {
       "post": {
         "summary": "Import mock listings (development only)",
-        "description": "Upload a UTF-8 listings CSV using multipart field file. This contains test data, not verified availability. Existing listing IDs are never overwritten.",
+        "description": "Upload a UTF-8 listings CSV using multipart field file. This contains test data, not verified availability. Existing listing IDs are never overwritten. Development only. When new records are inserted, listing benchmarks are rebuilt in the same database transaction. Search caches are invalidated after commit.",
         "requestBody": {
           "required": true,
           "content": {
@@ -396,10 +397,11 @@
         }
       }
     },
-    "/api/listings/search": {
+    "/api/listings/results": {
       "post": {
-        "summary": "Search mock listings and calculate top recommendations",
-        "description": "The response describes mock listings derived from historical data, not verified current listings. Scores are deterministic and require no model call.",
+        "operationId": "getListingResults",
+        "summary": "Get a page of matching mock listings",
+        "description": "Returns ranked and paginated mock historical listings. Does not invoke AI or wait for recommendations. All prices are demonstration data, not verified current offers.",
         "requestBody": {
           "required": true,
           "content": {
@@ -407,35 +409,101 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "city",
-                  "propertyType",
-                  "maxPriceNis"
-                ],
+                "description": "All filters are optional. Different filter categories combine with AND. Property types combine with OR. Exact room counts and roomsAtLeast combine with OR. Minimum bounds must not exceed maximum bounds. An empty object uses default pagination.",
                 "properties": {
                   "city": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 200
                   },
-                  "propertyType": {
+                  "neighborhood": {
                     "type": "string",
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 200
                   },
-                  "minRooms": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
+                  "propertyTypes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "Selected property types combine with OR.",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "דירה",
+                        "דופלקס",
+                        "פנטהאוז",
+                        "דירת גן",
+                        "דירת גג",
+                        "בית פרטי"
+                      ]
+                    }
                   },
-                  "maxRooms": {
-                    "type": "number",
-                    "exclusiveMinimum": 0
+                  "minPriceNis": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
                   },
                   "maxPriceNis": {
                     "type": "integer",
-                    "minimum": 1
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "rooms": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "Exact room-count alternatives combine with OR, including with roomsAtLeast.",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "roomsAtLeast": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "description": "Inclusive lower threshold and an OR alternative to values in rooms; 6 means six or more rooms."
+                  },
+                  "minSizeSqm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxSizeSqm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minFloor": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 200
+                  },
+                  "maxFloor": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 200
+                  },
+                  "minYearBuilt": {
+                    "type": "integer",
+                    "minimum": 1800,
+                    "maximum": 2100
+                  },
+                  "hasElevator": {
+                    "type": "boolean"
+                  },
+                  "hasParking": {
+                    "type": "boolean"
+                  },
+                  "hasBalcony": {
+                    "type": "boolean"
+                  },
+                  "hasSafeRoom": {
+                    "type": "boolean"
                   },
                   "page": {
                     "type": "integer",
                     "minimum": 1,
+                    "maximum": 100000,
                     "default": 1
                   },
                   "pageSize": {
@@ -445,65 +513,250 @@
                     "default": 20
                   }
                 }
+              },
+              "examples": {
+                "initialSearch": {
+                  "summary": "Initial search without filters",
+                  "value": {}
+                },
+                "filteredSearch": {
+                  "summary": "Filtered and paginated search",
+                  "value": {
+                    "city": "חולון",
+                    "propertyTypes": [
+                      "דירה",
+                      "דופלקס"
+                    ],
+                    "rooms": [
+                      3,
+                      3.5,
+                      4
+                    ],
+                    "maxPriceNis": 3000000,
+                    "page": 1,
+                    "pageSize": 20
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Filtered mock listings and top three recommendations",
+            "description": "One page of matching listings and shared search identity.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": [
-                    "dataType",
-                    "matchingCount",
-                    "page",
-                    "pageSize",
-                    "listings",
-                    "recommendations"
-                  ],
-                  "properties": {
-                    "dataType": {
-                      "const": "mock_historical"
-                    },
-                    "matchingCount": {
-                      "type": "integer",
-                      "minimum": 0
-                    },
-                    "page": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "pageSize": {
-                      "type": "integer",
-                      "minimum": 1
-                    },
-                    "listings": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/MockListingResult"
-                      }
-                    },
-                    "recommendations": {
-                      "type": "array",
-                      "maxItems": 3,
-                      "items": {
-                        "$ref": "#/components/schemas/MockListingResult"
-                      }
-                    }
-                  }
+                  "$ref": "#/components/schemas/ListingResultsResponse"
                 }
               }
             }
           },
           "400": {
-            "description": "Invalid filters"
+            "description": "Invalid filters or pagination; error response contains an error string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
           },
           "503": {
-            "description": "Database unavailable"
+            "description": "Database or search service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Search rate limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/listings/recommendations": {
+      "post": {
+        "operationId": "getListingRecommendations",
+        "summary": "Get up to three recommendations",
+        "description": "Returns up to three scored listings. Without strategy, uses deterministic backend ranking. With strategy, AI considers up to 100 scored candidates. AI failures return deterministic fallback recommendations. Pagination is not supported.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Optional hard filters and natural-language strategy. Hard filters follow the same rules as listing results. Pagination fields are not supported.",
+                "properties": {
+                  "city": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "neighborhood": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "propertyTypes": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "Selected property types combine with OR.",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "דירה",
+                        "דופלקס",
+                        "פנטהאוז",
+                        "דירת גן",
+                        "דירת גג",
+                        "בית פרטי"
+                      ]
+                    }
+                  },
+                  "minPriceNis": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "maxPriceNis": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "rooms": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "description": "Exact room-count alternatives combine with OR, including with roomsAtLeast.",
+                    "items": {
+                      "type": "number",
+                      "exclusiveMinimum": 0,
+                      "maximum": 100
+                    }
+                  },
+                  "roomsAtLeast": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100,
+                    "description": "Inclusive lower threshold and an OR alternative to values in rooms; 6 means six or more rooms."
+                  },
+                  "minSizeSqm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxSizeSqm": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "minFloor": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 200
+                  },
+                  "maxFloor": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 200
+                  },
+                  "minYearBuilt": {
+                    "type": "integer",
+                    "minimum": 1800,
+                    "maximum": 2100
+                  },
+                  "hasElevator": {
+                    "type": "boolean"
+                  },
+                  "hasParking": {
+                    "type": "boolean"
+                  },
+                  "hasBalcony": {
+                    "type": "boolean"
+                  },
+                  "hasSafeRoom": {
+                    "type": "boolean"
+                  },
+                  "strategy": {
+                    "type": "string",
+                    "maxLength": 4000,
+                    "description": "Optional natural-language preferences. Empty strategy does not invoke AI."
+                  }
+                }
+              },
+              "examples": {
+                "defaultRecommendations": {
+                  "summary": "Recommendations without AI",
+                  "value": {}
+                },
+                "personalizedRecommendations": {
+                  "summary": "Recommendations with user preferences",
+                  "value": {
+                    "city": "חולון",
+                    "rooms": [
+                      3,
+                      3.5,
+                      4
+                    ],
+                    "maxPriceNis": 3000000,
+                    "strategy": "עדיפות לחניה, מעלית ומרפסת"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to three recommendation cards and shared search identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListingRecommendationsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters or strategy; error response contains an error string.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or search service unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Search rate limit exceeded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchError"
+                }
+              }
+            }
           }
         }
       }
@@ -513,7 +766,7 @@
     "schemas": {
       "MockListingResult": {
         "type": "object",
-        "description": "Mock asking price copied from historical sale; not verified current availability. Score = 0.7 price + 0.3 comparison, rounded only for display.",
+        "description": "Mock historical listing. Scores are calculated by the backend and range from 0 to 100. Unavailable scores are null. AI does not modify backend scores.",
         "additionalProperties": false,
         "required": [
           "listingId",
@@ -528,6 +781,7 @@
           "priceScore",
           "comparisonScore",
           "score",
+          "scoreBasis",
           "comparison"
         ],
         "properties": {
@@ -550,79 +804,430 @@
             "type": "string"
           },
           "rooms": {
-            "type": "number"
+            "type": "number",
+            "exclusiveMinimum": 0
           },
           "sizeSqm": {
             "type": [
               "number",
               "null"
-            ]
+            ],
+            "exclusiveMinimum": 0
           },
           "priceNis": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1
           },
           "description": {
             "type": "string"
           },
+          "floor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "yearBuilt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hasElevator": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasParking": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasBalcony": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasSafeRoom": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "priceScore": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
           },
           "comparisonScore": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
           },
           "score": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scoreBasis": {
+            "type": "string",
+            "enum": [
+              "combined",
+              "price",
+              "neighborhood",
+              "city",
+              "unavailable"
+            ],
+            "description": "combined: weighted price and historical comparison scores; price: listing price comparison only; neighborhood: historical neighborhood comparison; city: historical city comparison; unavailable: insufficient ranking information."
           },
           "comparison": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "level",
-              "groupSize",
-              "medianPricePerSqmNis",
-              "fromDate",
-              "toDate",
-              "comparableDealIds"
+            "$ref": "#/components/schemas/ListingComparison"
+          }
+        }
+      },
+      "ListingComparison": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "level",
+          "roomsTolerance",
+          "groupSize",
+          "medianPricePerSqmNis",
+          "fromDate",
+          "toDate",
+          "comparableDealIds",
+          "unavailableReason"
+        ],
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "neighborhood",
+              "city",
+              "unavailable"
             ],
-            "properties": {
-              "level": {
-                "type": "string",
-                "enum": [
-                  "neighborhood",
-                  "city",
-                  "unavailable"
-                ]
-              },
-              "groupSize": {
-                "type": "integer"
-              },
-              "medianPricePerSqmNis": {
-                "type": [
-                  "number",
-                  "null"
-                ]
-              },
-              "fromDate": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date"
-              },
-              "toDate": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date"
-              },
-              "comparableDealIds": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
+            "description": "Geographic scope of historical comparison."
+          },
+          "roomsTolerance": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "enum": [
+              0.5,
+              1,
+              null
+            ],
+            "description": "Maximum room-count difference between the listing and comparable historical transactions. Null when comparison is unavailable."
+          },
+          "groupSize": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of comparable historical transactions. When comparison is unavailable, represents the largest eligible group found."
+          },
+          "medianPricePerSqmNis": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "fromDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "toDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "comparableDealIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "unavailableReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "missing_listing_data",
+              "insufficient_deals",
+              null
+            ]
+          }
+        },
+        "description": "Historical comparison uses the first eligible group with at least three transactions, in this order: neighborhood with room tolerance 0.5; neighborhood with room tolerance 1; city with room tolerance 0.5; city with room tolerance 1. Transactions must match the city and property type. The source transaction is always excluded. Missing neighborhood allows city comparison. Available comparisons require positive median price per square meter, ordered dates, non-null room tolerance, unique comparable IDs matching groupSize, and null unavailableReason. Unavailable comparisons require null room tolerance, null median and dates, empty comparable IDs, and a non-null unavailableReason. Historical comparisons are not verified current market valuations."
+      },
+      "SearchError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "ListingResultsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataType",
+          "searchId",
+          "matchingCount",
+          "page",
+          "pageSize",
+          "listings"
+        ],
+        "properties": {
+          "dataType": {
+            "const": "mock_historical"
+          },
+          "searchId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Deterministic identity of the hard search filters. Independent of pagination and strategy. Does not represent a database version."
+          },
+          "matchingCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "listings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MockListingResult"
             }
+          }
+        }
+      },
+      "ListingRecommendationCard": {
+        "type": "object",
+        "description": "Complete listing with recommendation rank and a short Hebrew explanation.",
+        "additionalProperties": false,
+        "required": [
+          "listingId",
+          "sourceDealId",
+          "city",
+          "neighborhood",
+          "propertyType",
+          "rooms",
+          "sizeSqm",
+          "priceNis",
+          "description",
+          "priceScore",
+          "comparisonScore",
+          "score",
+          "scoreBasis",
+          "comparison",
+          "rank",
+          "reason"
+        ],
+        "properties": {
+          "listingId": {
+            "type": "string"
+          },
+          "sourceDealId": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "neighborhood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "propertyType": {
+            "type": "string"
+          },
+          "rooms": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "sizeSqm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "priceNis": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "floor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "yearBuilt": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hasElevator": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasParking": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasBalcony": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasSafeRoom": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "priceScore": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "comparisonScore": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scoreBasis": {
+            "type": "string",
+            "enum": [
+              "combined",
+              "price",
+              "neighborhood",
+              "city",
+              "unavailable"
+            ],
+            "description": "combined: weighted price and historical comparison scores; price: listing price comparison only; neighborhood: historical neighborhood comparison; city: historical city comparison; unavailable: insufficient ranking information."
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/ListingComparison"
+          },
+          "rank": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "ListingRecommendationsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "dataType",
+          "searchId",
+          "matchingCount",
+          "status",
+          "recommendations",
+          "wishesApplied",
+          "notice"
+        ],
+        "properties": {
+          "dataType": {
+            "const": "mock_historical"
+          },
+          "searchId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Deterministic identity of the hard search filters. Independent of pagination and strategy. Does not represent a database version."
+          },
+          "matchingCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "default",
+              "success",
+              "fallback",
+              "skipped"
+            ],
+            "description": "default: backend ranking without AI; success: personalized AI recommendations; fallback: AI unavailable or invalid response; skipped: no scored candidates."
+          },
+          "recommendations": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/components/schemas/ListingRecommendationCard"
+            }
+          },
+          "wishesApplied": {
+            "type": "boolean",
+            "description": "True when personalized AI recommendations succeed."
+          },
+          "notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Fallback explanation in Hebrew, otherwise null."
           }
         }
       }
