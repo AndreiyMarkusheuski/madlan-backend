@@ -1,44 +1,42 @@
 import { isUtf8 } from 'node:buffer';
 import { parse } from 'csv-parse/sync';
+import { clean } from '../utils/text.js';
 
-export const headers = [
-  'deal_id',
-  'city',
-  'neighborhood',
-  'street',
-  'property_type',
-  'rooms',
-  'size_sqm',
-  'floor',
-  'total_floors',
-  'year_built',
-  'condition',
-  'has_elevator',
-  'has_parking',
-  'has_balcony',
-  'has_safe_room',
-  'deal_date',
-  'price_nis',
-  'price_per_sqm',
-  'source',
-] as const;
+export function parseCsv<T extends string>(
+  input: Buffer,
+  expectedHeaders: readonly T[],
+): Record<T, string>[] {
+  if (!isUtf8(input) || input.includes(0)) {
+    throw new Error('Expected UTF-8 CSV without NUL bytes');
+  }
 
-export type CsvRow = Record<(typeof headers)[number], string>;
+  const expected = new Set<string>(expectedHeaders);
 
-export function parseCsv(input: Buffer): CsvRow[] {
-  if (!isUtf8(input) || input.includes(0)) throw new Error('Expected UTF-8 CSV without NUL bytes');
-  const rows: CsvRow[] = parse(input, {
+  return parse(input, {
     bom: true,
+    skip_empty_lines: true,
     columns: (columns: string[]) => {
-      if (
-        new Set(columns).size !== columns.length ||
-        columns.length !== headers.length ||
-        headers.some((h) => !columns.includes(h))
-      )
+      const actual = new Set(columns);
+
+      const isValid =
+        actual.size === columns.length &&
+        actual.size === expected.size &&
+        columns.every((column) => expected.has(column));
+
+      if (!isValid) {
         throw new Error('Invalid CSV headers');
+      }
+
       return columns;
     },
-    skip_empty_lines: true,
   });
-  return rows;
 }
+
+export function createRowSignature<T extends string>(
+    row: Readonly<Record<T, string>>,
+    headers: readonly T[],
+  ): string {
+    return JSON.stringify(
+      headers.map((header) => clean(row[header])),
+    );
+  }

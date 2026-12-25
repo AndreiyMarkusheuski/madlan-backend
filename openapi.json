@@ -310,6 +310,322 @@
           }
         }
       }
+    },
+    "/api/listings/import": {
+      "post": {
+        "summary": "Import mock listings (development only)",
+        "description": "Upload a UTF-8 listings CSV using multipart field file. This contains test data, not verified availability. Existing listing IDs are never overwritten.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Import report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "rawRows",
+                    "inserted",
+                    "existing",
+                    "excludedRows",
+                    "duplicateRows",
+                    "errors"
+                  ],
+                  "properties": {
+                    "rawRows": {
+                      "type": "integer"
+                    },
+                    "inserted": {
+                      "type": "integer"
+                    },
+                    "existing": {
+                      "type": "integer"
+                    },
+                    "excludedRows": {
+                      "type": "integer"
+                    },
+                    "duplicateRows": {
+                      "type": "integer"
+                    },
+                    "errors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid CSV or multipart envelope"
+          },
+          "403": {
+            "description": "Browser uploads disabled"
+          },
+          "413": {
+            "description": "File too large"
+          },
+          "415": {
+            "description": "Expected multipart"
+          },
+          "503": {
+            "description": "Database unavailable"
+          }
+        }
+      }
+    },
+    "/api/listings/search": {
+      "post": {
+        "summary": "Search mock listings and calculate top recommendations",
+        "description": "The response describes mock listings derived from historical data, not verified current listings. Scores are deterministic and require no model call.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "city",
+                  "propertyType",
+                  "maxPriceNis"
+                ],
+                "properties": {
+                  "city": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "propertyType": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minRooms": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxRooms": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "maxPriceNis": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "page": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1
+                  },
+                  "pageSize": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Filtered mock listings and top three recommendations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "dataType",
+                    "matchingCount",
+                    "page",
+                    "pageSize",
+                    "listings",
+                    "recommendations"
+                  ],
+                  "properties": {
+                    "dataType": {
+                      "const": "mock_historical"
+                    },
+                    "matchingCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "pageSize": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "listings": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MockListingResult"
+                      }
+                    },
+                    "recommendations": {
+                      "type": "array",
+                      "maxItems": 3,
+                      "items": {
+                        "$ref": "#/components/schemas/MockListingResult"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filters"
+          },
+          "503": {
+            "description": "Database unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "MockListingResult": {
+        "type": "object",
+        "description": "Mock asking price copied from historical sale; not verified current availability. Score = 0.7 price + 0.3 comparison, rounded only for display.",
+        "additionalProperties": false,
+        "required": [
+          "listingId",
+          "sourceDealId",
+          "city",
+          "neighborhood",
+          "propertyType",
+          "rooms",
+          "sizeSqm",
+          "priceNis",
+          "description",
+          "priceScore",
+          "comparisonScore",
+          "score",
+          "comparison"
+        ],
+        "properties": {
+          "listingId": {
+            "type": "string"
+          },
+          "sourceDealId": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "neighborhood": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "propertyType": {
+            "type": "string"
+          },
+          "rooms": {
+            "type": "number"
+          },
+          "sizeSqm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "priceNis": {
+            "type": "integer"
+          },
+          "description": {
+            "type": "string"
+          },
+          "priceScore": {
+            "type": "number"
+          },
+          "comparisonScore": {
+            "type": "number"
+          },
+          "score": {
+            "type": "number"
+          },
+          "comparison": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "level",
+              "groupSize",
+              "medianPricePerSqmNis",
+              "fromDate",
+              "toDate",
+              "comparableDealIds"
+            ],
+            "properties": {
+              "level": {
+                "type": "string",
+                "enum": [
+                  "neighborhood",
+                  "city",
+                  "unavailable"
+                ]
+              },
+              "groupSize": {
+                "type": "integer"
+              },
+              "medianPricePerSqmNis": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fromDate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "toDate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "comparableDealIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -1,17 +1,35 @@
 import type { Deal } from '../schemas/deal.js';
-import { normalize } from '../helpers/normalize.js';
+
+import { ERROR_CODES } from '../errors/error-codes.js';
+import { normalizeDeals } from '../helpers/normalize-deals.js';
 
 export type InsertDeals = (deals: Deal[]) => Promise<number>;
 
-export async function importDeals(file: Buffer, insert: InsertDeals) {
-  let parsed;
+export async function importDeals(
+  file: Buffer,
+  insert: InsertDeals,
+) {
+  let parsed: ReturnType<typeof normalizeDeals>;
+
   try {
-    parsed = normalize(file);
+    parsed = normalizeDeals(file);
   } catch {
-    return { error: 'invalid_csv' } as const;
+    return { error: ERROR_CODES.INVALID_CSV } as const;
   }
+
   const { deals, report } = parsed;
-  if (!report.rawRows) return { error: 'empty_csv' } as const;
-  const inserted = deals.length ? await insert(deals) : 0;
-  return { ...report, inserted, existing: deals.length - inserted };
+
+  if (!report.rawRows) {
+    return { error: ERROR_CODES.EMPTY_CSV } as const;
+  }
+
+  const inserted = deals.length
+    ? await insert(deals)
+    : 0;
+
+  return {
+    ...report,
+    inserted,
+    existing: deals.length - inserted,
+  };
 }
