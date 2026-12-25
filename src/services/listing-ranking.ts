@@ -5,43 +5,140 @@ import type {
   HistoricalDeal,
   RankedListing,
   RankingOptions,
+  ComparisonResult,
 } from '../types/listing-ranking.js';
 
+import { clamp, median } from '../utils/math.js';
 import { compareListing } from './listing-comparison.js';
-import { calculatePreferenceScore } from './listing-preferences.js';
 
-const {
-  weights,
-  priorityMultipliers,
-  score: scoreRange,
-} = RANKING_CONFIG;
+function getGroupKey(listing: Listing): string {
+  return JSON.stringify([
+    listing.city,
+    listing.propertyType,
+  ]);
+}
 
-function resolveWeights(
+function calculateGroupMedians(
+  listings: readonly Listing[],
+): Map<string, number | null> {
+  const groups = new Map<string, number[]>();
+
+  for (const listing of listings) {
+    const key = getGroupKey(listing);
+    const prices = groups.get(key) ?? [];
+
+    prices.push(listing.priceNis);
+    groups.set(key, prices);
+  }
+
+  const medians = new Map<string, number | null>();
+
+  for (const [key, prices] of groups) {
+    medians.set(
+      key,
+      prices.length >= 2 ? median(prices) : null,
+    );
+  }
+
+  return medians;
+}
+
+function rankWithComparison<T extends Listing>(
+  listings: readonly T[],
+  getComparison: (listing: T) => ComparisonResult,
   options: RankingOptions,
-  hasPreferences: boolean,
-) {
-  const { priorities } = options;
+): RankedListing<T>[] {
+  const eligible = listings.filter(
+    (listing) => listing.priceNis > 0,
+  );
 
-  const price =
-    weights.price *
-    priorityMultipliers[priorities?.price ?? 'medium'];
+  const medians = calculateGroupMedians(eligible);
 
-  const comparison =
-    weights.comparison *
-    priorityMultipliers[priorities?.marketDiscount ?? 'medium'];
+  const { weights, score: limits } = RANKING_CONFIG;
 
-  const preferences = hasPreferences
-    ? weights.preferences *
-      priorityMultipliers[priorities?.amenities ?? 'medium']
-    : 0;
+  return eligible
+    .map((listing): RankedListing<T> => {
+      const groupMedian =
+        medians.get(getGroupKey(listing)) ?? null;
 
-  const total = price + comparison + preferences;
+      const priceScore =
+        groupMedian === null
+          ? null
+          : clamp(
+              50 - 100 * (
+                listing.priceNis / groupMedian - 1
+              ),
+              limits.min,
+              limits.max,
+            );
 
-  return {
-    price: price / total,
-    comparison: comparison / total,
-    preferences: preferences / total,
-  };
+      const {
+        comparisonScore,
+        ...comparison
+      } = getComparison(listing);
+
+      let score: number | null;
+      let scoreBasis: RankedListing['scoreBasis'];
+
+      if (
+        options.hasActiveFilters !== false &&
+        priceScore !== null &&
+        comparisonScore !== null
+      ) {
+        score =
+          weights.price * priceScore +
+          weights.comparison * comparisonScore;
+
+        scoreBasis = 'combined';
+      } else if (comparisonScore !== null) {
+        if (comparison.level === 'unavailable') {
+          throw new Error(
+            'Invalid benchmark score and level',
+          );
+        }
+
+        score = comparisonScore;
+        scoreBasis = comparison.level;
+      } else if (priceScore !== null) {
+        score = priceScore;
+        scoreBasis = 'price';
+      } else {
+        score = null;
+        scoreBasis = 'unavailable';
+      }
+
+      return {
+        ...listing,
+        priceScore,
+        comparisonScore,
+        comparison,
+        score,
+        scoreBasis,
+      };
+    })
+    .sort((a, b) => {
+      if (a.score === null && b.score !== null) {
+        return 1;
+      }
+
+      if (a.score !== null && b.score === null) {
+        return -1;
+      }
+
+      if (
+        a.score !== null &&
+        b.score !== null &&
+        a.score !== b.score
+      ) {
+        return b.score - a.score;
+      }
+
+      return a.listingId < b.listingId
+        ? -1
+        : a.listingId > b.listingId
+          ? 1
+          : 0;
+    });
 }
 
 export function rankListings<T extends Listing>(
@@ -49,74 +146,40 @@ export function rankListings<T extends Listing>(
   deals: readonly HistoricalDeal[],
   options: RankingOptions = {},
 ): RankedListing<T>[] {
-  const eligible = listings.filter(
-    (listing) => listing.priceNis > 0,
-  );
-
-  if (!eligible.length) {
-    return [];
-  }
-
-  const lowestPrice = eligible.reduce(
-    (lowest, listing) =>
-      Math.min(lowest, listing.priceNis),
-    Infinity,
-  );
-
-  const hasPreferences = Object.values(
-    options.preferences ?? {},
-  ).some((value) => value !== undefined);
-
-  const rankingWeights = resolveWeights(
+  return rankWithComparison(
+    listings,
+    (listing) => compareListing(listing, deals),
     options,
-    hasPreferences,
   );
+}
 
-  return eligible
-    .map((listing) => {
-      const {
-        comparisonScore,
-        ...comparison
-      } = compareListing(listing, deals);
-
-      const priceScore =
-        scoreRange.max * lowestPrice / listing.priceNis;
-
-      const preferenceScore = calculatePreferenceScore(
-        listing,
-        options.preferences,
+export function rankListingsWithBenchmarks<
+  T extends Listing,
+>(
+  listings: readonly T[],
+  benchmarksByListingId: ReadonlyMap<
+    string,
+    ComparisonResult
+  >,
+  options: RankingOptions = {},
+): RankedListing<T>[] {
+  return rankWithComparison(
+    listings,
+    (listing) => {
+      const benchmark = benchmarksByListingId.get(
+        listing.listingId,
       );
 
-      const score =
-        rankingWeights.price * priceScore +
-        rankingWeights.comparison * comparisonScore +
-        rankingWeights.preferences * (preferenceScore ?? 0);
-
-      return {
-        ...listing,
-        priceScore,
-        comparisonScore,
-
-        ...(preferenceScore !== undefined
-          ? { preferenceScore }
-          : {}),
-
-        score,
-        comparison,
-      };
-    })
-    .sort((a, b) => {
-      const scoreDifference = b.score - a.score;
-
-      if (scoreDifference !== 0) {
-        return scoreDifference;
+      if (!benchmark) {
+        throw new Error(
+          'Missing stored benchmark for listing',
+        );
       }
 
-      if (a.listingId < b.listingId) return -1;
-      if (a.listingId > b.listingId) return 1;
-
-      return 0;
-    });
+      return benchmark;
+    },
+    options,
+  );
 }
 
 export type {

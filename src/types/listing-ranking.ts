@@ -1,8 +1,3 @@
-import type {
-  StrategyPreferences,
-  StrategyPriorities,
-} from '../schemas/strategy.js';
-
 export interface Listing {
   listingId: string;
   sourceDealId: string;
@@ -42,28 +37,40 @@ export type ComparisonLevel =
   | 'city'
   | 'unavailable';
 
+export type ComparisonRoomsTolerance = 0.5 | 1;
+
+export type ComparisonUnavailableReason =
+  | 'missing_listing_data'
+  | 'insufficient_deals';
+
 export interface ComparisonInfo {
   level: ComparisonLevel;
+  roomsTolerance: ComparisonRoomsTolerance | null;
   groupSize: number;
   medianPricePerSqmNis: number | null;
   fromDate: string | null;
   toDate: string | null;
   comparableDealIds: string[];
+  unavailableReason: ComparisonUnavailableReason | null;
 }
 
 export interface ComparisonResult extends ComparisonInfo {
-  comparisonScore: number;
+  comparisonScore: number | null;
 }
 
 export interface RankingOptions {
-  preferences?: StrategyPreferences;
-  priorities?: StrategyPriorities;
+  hasActiveFilters?: boolean;
 }
 
 export type RankedListing<T extends Listing = Listing> = T & {
-  priceScore: number;
-  comparisonScore: number;
-  preferenceScore?: number;
-  score: number;
+  priceScore: number | null;
+  comparisonScore: number | null;
+  score: number | null;
+  scoreBasis:
+    | 'combined'
+    | 'price'
+    | 'neighborhood'
+    | 'city'
+    | 'unavailable';
   comparison: ComparisonInfo;
 };

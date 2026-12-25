@@ -13,6 +13,11 @@ export const comparisonSchema = z.strictObject({
     'unavailable',
   ]),
 
+  roomsTolerance: z.union([
+    z.literal(0.5),
+    z.literal(1),
+  ]).nullable(),
+
   groupSize: z.number().int().nonnegative(),
   medianPricePerSqmNis: z.number().positive().nullable(),
 
@@ -20,6 +25,34 @@ export const comparisonSchema = z.strictObject({
   toDate: z.iso.date().nullable(),
 
   comparableDealIds: z.array(z.string()),
+
+  unavailableReason: z.enum([
+    'missing_listing_data',
+    'insufficient_deals',
+  ]).nullable(),
+}).refine((comparison) => {
+  if (comparison.level !== 'unavailable') {
+    return (
+      comparison.roomsTolerance !== null &&
+      comparison.unavailableReason === null &&
+      comparison.groupSize >= 3 &&
+      comparison.medianPricePerSqmNis !== null &&
+      comparison.fromDate !== null &&
+      comparison.toDate !== null &&
+      comparison.fromDate <= comparison.toDate &&
+      comparison.comparableDealIds.length === comparison.groupSize &&
+      new Set(comparison.comparableDealIds).size === comparison.groupSize
+    );
+  }
+
+  return (
+    comparison.roomsTolerance === null &&
+    comparison.unavailableReason !== null &&
+    comparison.medianPricePerSqmNis === null &&
+    comparison.fromDate === null &&
+    comparison.toDate === null &&
+    comparison.comparableDealIds.length === 0
+  );
 });
 
 export const listingSchema = z.strictObject({
@@ -43,17 +76,121 @@ export const listingSchema = z.strictObject({
   hasBalcony: z.boolean().nullable().optional(),
   hasSafeRoom: z.boolean().nullable().optional(),
 
-  priceScore: scoreSchema,
-  comparisonScore: scoreSchema,
-  preferenceScore: scoreSchema.optional(),
-  score: scoreSchema,
+  priceScore: scoreSchema.nullable(),
+  comparisonScore: scoreSchema.nullable(),
+  score: scoreSchema.nullable(),
+
+  scoreBasis: z.enum([
+    'combined',
+    'price',
+    'neighborhood',
+    'city',
+    'unavailable',
+  ]),
 
   comparison: comparisonSchema,
+}).refine((listing) => {
+  const {
+    priceScore,
+    comparisonScore,
+    score,
+    scoreBasis,
+    comparison,
+    neighborhood,
+    sizeSqm,
+  } = listing;
+
+  const hasComparison =
+    comparison.level !== 'unavailable';
+
+  if (
+    hasComparison !==
+    (comparisonScore !== null)
+  ) {
+    return false;
+  }
+
+  if (hasComparison && sizeSqm === null) {
+    return false;
+  }
+
+  if (
+    comparison.level === 'neighborhood' &&
+    !neighborhood
+  ) {
+    return false;
+  }
+
+  if (
+    comparison.comparableDealIds.includes(
+      listing.sourceDealId,
+    )
+  ) {
+    return false;
+  }
+
+  if (comparison.level === 'unavailable') {
+    switch (comparison.unavailableReason) {
+      case 'missing_listing_data':
+        if (
+          sizeSqm !== null ||
+          comparison.groupSize !== 0
+        ) {
+          return false;
+        }
+        break;
+
+      case 'insufficient_deals':
+        if (
+          sizeSqm === null ||
+          comparison.groupSize >= 3
+        ) {
+          return false;
+        }
+        break;
+    }
+  }
+
+  switch (scoreBasis) {
+    case 'combined':
+      return (
+        score !== null &&
+        priceScore !== null &&
+        comparisonScore !== null
+      );
+
+    case 'price':
+      return (
+        score !== null &&
+        priceScore !== null &&
+        comparisonScore === null
+      );
+
+    case 'neighborhood':
+    case 'city':
+      return (
+        score !== null &&
+        comparisonScore !== null &&
+        comparison.level === scoreBasis
+      );
+
+    case 'unavailable':
+      return (
+        score === null &&
+        priceScore === null &&
+        comparisonScore === null
+      );
+  }
 });
 
 export const aiAnalysisSchema = z.discriminatedUnion(
   'status',
   [
+    z.strictObject({
+      status: z.literal('default'),
+      analysis: z.null(),
+    }),
+
     z.strictObject({
       status: z.literal('success'),
       analysis: recommendationAnalysisSchema,
@@ -71,36 +208,6 @@ export const aiAnalysisSchema = z.discriminatedUnion(
   ],
 );
 
-export const listingSearchResponseSchema = z.strictObject({
-  dataType: z.literal('mock_historical'),
-
-  matchingCount: z.number().int().nonnegative(),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-
-  listings: z.array(listingSchema),
-  recommendations: z.array(listingSchema).max(3),
-
-  aiAnalysis: aiAnalysisSchema.optional(),
-});
-
-export type ListingSearchResponse = z.infer<
-  typeof listingSearchResponseSchema
->;
-
 export type AiAnalysis = z.infer<
   typeof aiAnalysisSchema
->;
-
-export const cachedSearchSchema = listingSearchResponseSchema
-  .omit({
-    page: true,
-    pageSize: true,
-  })
-  .extend({
-    aiAnalysis: aiAnalysisSchema,
-  });
-
-export type CachedSearch = z.infer<
-  typeof cachedSearchSchema
 >;

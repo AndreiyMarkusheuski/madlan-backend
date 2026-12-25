@@ -1,79 +1,448 @@
-# Madlan API and local environment
 
-Keep the two repositories side by side as `madlan-backend` and `madlan-frontend`. Use Docker Desktop with Compose 2.24.4+ and OpenSSL. Run these commands from the backend root. No host npm install is needed.
+# Madlan — Real Estate Recommendations API
 
-## Backend structure
+A real estate search and recommendation backend combining
+deterministic property ranking, historical market comparisons,
+and AI-assisted personalization.
 
-Fastify handles CSV uploads using a service with an injected insert function. Tests can pass fixture data and substitute probes or a save function without starting a network listener.
+The application uses historical transaction data and mock listings
+for demonstration purposes. It does not provide verified current
+property offers or guarantee investment returns.
+
+## Technology stack
+
+- Node.js and TypeScript
+- Fastify
+- PostgreSQL
+- Prisma ORM
+- Redis
+- DeepSeek API
+- Zod
+- Docker Compose
+
+The frontend is maintained in a separate Next.js repository.
+
+## Architecture
+
+```text
+                    Browser
+                       |
+                    Next.js
+                       |
+                    Fastify
+                   /   |   \
+          PostgreSQL Redis DeepSeek
+```
+
+Next.js provides the user interface and proxies API requests.
+Fastify owns validation, business logic, ranking, caching,
+and AI integration.
+
+PostgreSQL stores historical transactions, mock listings,
+and precomputed market benchmarks.
+
+Redis caches search results and recommendations independently.
+
+DeepSeek personalizes recommendations when the user provides
+natural-language preferences.
+
+## Repository structure
 
 | Location | Responsibility |
 |---|---|
-| `src/server.ts` | Read configuration, start the server and close resources on shutdown. |
-| `src/app.ts` | Assemble Fastify, register Prisma and Redis plugins, and register routes. |
-| `src/plugins/` | Integrate Prisma and Redis clients with Fastify. |
-| `src/routes/` | Register HTTP operations and route-level limits and error handling. |
-| `src/controllers/` | Validate request envelopes, invoke services, and map results and errors to responses. |
-| `src/services/` | Coordinate use cases such as readiness and deal import. |
-| `src/helpers/` | Keep CSV parsing, normalization, and field rules pure. |
-| `src/schemas/` | Define deal validation schemas. |
-| `src/utils/` | Share general utilities such as deadlines. |
+| `src/config/` | Application configuration and business constants |
+| `src/controllers/` | HTTP request validation and response handling |
+| `src/routes/` | API routes and rate limits |
+| `src/services/` | Business logic and use cases |
+| `src/services/deep-seek/` | AI provider integration |
+| `src/repositories/` | Database access |
+| `src/schemas/` | Runtime validation and API contracts |
+| `src/helpers/` | Pure transformations and normalization |
+| `src/plugins/` | Fastify infrastructure integrations |
+| `src/types/` | Shared TypeScript types |
+| `src/utils/` | General-purpose utilities |
+| `prisma/` | Database schema and migrations |
+| `test/` | Automated tests |
+| `scripts/` | Environment and deployment utilities |
 
-Automated tests cover small functions and business validation with fixtures and mocked dependencies. They do not issue HTTP requests, connect to a database, or read `openapi.json`. The OpenAPI document is maintained manually and reviewed against routes and schemas. Verify endpoint behavior manually in Compose.
+## Data model
 
-For a new API operation, update the manually maintained OpenAPI document and register the route in `app.ts`. Put business decisions in a service or pure helper. Supply database operations through the service's dependency parameters. Review endpoint behavior and the contract manually; there is no automated OpenAPI consistency test. ESLint checks direct imports across module boundaries.
+The application uses two main database entities.
 
-## First run and data updates
+### Deal
 
+Historical real estate transactions used as market evidence.
 
-Run `sh scripts/init-env.sh` once if .env does not exist. Keep the generated credentials for the lifetime of the volume. Editing .env does not rotate them. Select development with the following exports. For a production build use `export COMPOSE_FILE=compose.yaml` instead of the first line.
+### Listing
+
+Mock property listings used for search and recommendations.
+
+Each listing stores precomputed historical comparison data:
+
+- Comparison score
+- Median historical price per square meter
+- Number of comparable transactions
+- Comparison period
+- Comparable transaction identifiers
+- Reason when comparison is unavailable
+
+Benchmarks are rebuilt automatically when either CSV import
+inserts new records.
+
+Data insertion and benchmark rebuilding run within the same
+database transaction. Search caches are invalidated after
+a successful commit.
+
+Existing records are not overwritten by repeated imports.
+
+## Property ranking
+
+Property scores are calculated by the backend on a scale
+from 0 to 100.
+
+The ranking uses two components:
+
+- Price score: comparison with matching listings.
+- Comparison score: comparison with historical neighborhood
+  transactions.
+
+For filtered searches with both components available:
+
+```text
+Score = Price Score * 0.7 + Comparison Score * 0.3
+```
+
+Without active filters, historical comparison is prioritized.
+
+If only one component is available, the backend uses that
+component. If neither component is available, the score is null.
+
+Historical comparison considers comparable properties by city,
+neighborhood, property type, and room count.
+
+At least three comparable historical transactions are required.
+
+AI does not calculate or modify property scores.
+
+## Search and recommendations
+
+The application exposes two independent search operations.
+
+### Listing results
+
+`POST /api/listings/results`
+
+Returns ranked and paginated listings matching the selected filters.
+
+All filters are optional. An empty request object returns
+the initial search results using default pagination.
+
+This operation does not invoke AI.
+
+### Recommendations
+
+`POST /api/listings/recommendations`
+
+Returns up to three scored properties with a recommendation
+rank and explanation.
+
+Without a strategy, the backend returns deterministic
+recommendations.
+
+With a strategy, DeepSeek receives up to 100 scored candidates
+and selects properties according to the user's preferences.
+
+The backend validates the returned identifiers and preserves
+the original property data and scores.
+
+Recommendation explanations are requested in Hebrew.
+
+| Status | Meaning |
+|---|---|
+| `default` | Deterministic recommendations without AI |
+| `success` | Personalized AI recommendations |
+| `fallback` | Deterministic recommendations after AI failure |
+| `skipped` | No scored candidates available |
+
+AI failures do not prevent ordinary property search.
+
+## Caching
+
+Search results and recommendations use independent Redis caches.
+
+- Pagination reuses cached ranked listings.
+- Strategy changes affect only recommendation cache lookups.
+- Concurrent identical requests share an in-flight operation.
+- Successful data imports invalidate both caches.
+- AI failure responses are not cached.
+- Search remains available when Redis is unavailable.
+
+## Local setup
+
+Keep both repositories side by side:
+
+```text
+workspace/
+  madlan-backend/
+  madlan-frontend/
+```
+
+Requirements:
+
+- Docker with Docker Compose 2.24.4+
+- OpenSSL
+- DeepSeek API key for personalized recommendations
+
+A host Node.js installation is not required for Docker-based
+execution.
+
+Run all following commands from the backend repository root.
+
+### Initialize environment
+
+Run once if `.env` does not exist:
+
+```sh
+sh scripts/init-env.sh
+```
+
+Keep generated database and Redis credentials for the lifetime
+of their respective volumes.
+
+Editing `.env` does not rotate existing database credentials.
+
+Configure the DeepSeek API key and model in the local environment.
+Never commit API keys or database passwords.
+
+### Select development environment
 
 ```sh
 export COMPOSE_FILE=compose.yaml:compose.dev.yaml
 export JOB_FILES="$COMPOSE_FILE:compose.jobs.yaml"
+```
+
+For the production configuration, use:
+
+```sh
+export COMPOSE_FILE=compose.yaml
+export JOB_FILES="$COMPOSE_FILE:compose.jobs.yaml"
+```
+
+### Build containers
+
+```sh
 docker compose config --quiet
 docker compose build api web
+
 COMPOSE_FILE="$JOB_FILES" docker compose build job
+```
+
+### Start infrastructure
+
+```sh
 docker compose up -d --wait postgres redis
 docker compose ps
-docker compose exec -T postgres psql -U postgres -d madlan -c 'SELECT current_database(), current_user'
 ```
 
-Check the project name and database before deploying migrations. Development uses madlan-dev on web port 3001 and publishes PostgreSQL only on `127.0.0.1:5433`; the production build uses madlan on web port 3000 and does not publish PostgreSQL. Each has a separate volume. Containers use `postgres:5432`; host tools such as Prisma Studio use `127.0.0.1:5433`. Use the job configuration only for one-off migration commands. The job receives migration credentials. The API role can read and insert deals. The migration keeps existing deals and removes the version tables. It stops if more than one historical dataset exists.
-
-For Prisma CLI or Studio running directly on macOS, set `DATABASE_URL` to the host address first. Use the `APP_PASSWORD` value from `.env`:
+Verify the database before applying migrations:
 
 ```sh
-export DATABASE_URL='postgresql://madlan_app:<APP_PASSWORD>@127.0.0.1:5433/madlan?connection_limit=5&connect_timeout=2&pool_timeout=2'
-npx prisma studio
+docker compose exec -T postgres psql \
+  -U postgres \
+  -d madlan \
+  -c 'SELECT current_database(), current_user'
 ```
 
-Replace `<APP_PASSWORD>` with the local value; do not commit it. The API's Compose environment continues to use the internal `postgres:5432` address.
+### Apply database migrations
 
 ```sh
-COMPOSE_FILE="$JOB_FILES" docker compose run --rm --no-deps job npm run db:deploy
+COMPOSE_FILE="$JOB_FILES" \
+  docker compose run --rm --no-deps job npm run db:deploy
+```
+
+The migration job uses separate database credentials.
+
+The runtime API uses a restricted database role.
+
+### Start application
+
+```sh
 docker compose up -d --wait
 sh scripts/smoke.sh
 ```
 
-## Upload test deals in Postman
+## Environment isolation
 
-Import [the Postman collection](madlan.postman_collection.json) and select the CSV file on your computer. Alternatively, create a POST request to `http://127.0.0.1:3001/api/deals/import`. Choose **Body → form-data**, add the key `file`, change its type to **File**, select one UTF-8 CSV up to 2 MiB and send. Postman sets the multipart boundary automatically. Keep the CSV outside both repositories.
+| Setting | Development | Production |
+|---|---|---|
+| Compose project | `madlan-dev` | `madlan` |
+| Web port | `3001` | `3000` |
+| PostgreSQL host port | `127.0.0.1:5433` | Not published |
+| CSV imports | Enabled | Disabled |
+| Database volume | Separate | Separate |
 
-Only the development override enables this route. Keep it local. Requests with an Origin header are rejected. The normal demo configuration does not expose the upload endpoint. The health check accepts an empty migrated table so the first upload can go through the web proxy.
+Containers access PostgreSQL through `postgres:5432`.
 
-A successful request returns 200 even when individual rows are rejected. `inserted` counts new deals. `existing` counts candidate IDs already in PostgreSQL, including changed records. Existing rows are never overwritten. `duplicateRows` counts extra identical valid records within the file. Conflicting records with the same ID are all excluded. The response includes `errors` with logical CSV record numbers (header 1, blank lines skipped), invalid column names and the code `conflictingDealId`. Each rejected record counts once in `excludedRows`. The report contains no input values. A malformed file returns 400, an oversized file 413, a non-multipart request 415 and a failed database write 503. See [OpenAPI](openapi.json).
+Only the development configuration publishes PostgreSQL
+for local development tools.
+
+## Import demonstration data
+
+CSV import endpoints are enabled only in development.
+
+Use the included [Postman collection](madlan.postman_collection.json).
+
+### Import historical transactions
+
+```sh
+curl -X POST \
+  http://127.0.0.1:3001/api/deals/import \
+  -F 'file=@/path/to/deals.csv'
+```
+
+### Import mock listings
+
+```sh
+curl -X POST \
+  http://127.0.0.1:3001/api/listings/import \
+  -F 'file=@/path/to/listings.csv'
+```
+
+Import historical transactions first, followed by mock listings.
+
+Both import operations accept multipart uploads using
+the `file` field.
+
+Benchmarks are rebuilt automatically after successful insertion,
+regardless of which dataset is imported first.
+
+Import responses include inserted, existing, duplicate,
+and excluded row counts, together with validation errors.
+
+A successful import may contain rejected individual rows.
+
+Existing identifiers are skipped rather than overwritten.
+
+Keep source CSV files outside the repositories.
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Dependency health |
+| POST | `/api/deals/import` | Historical transaction import |
+| POST | `/api/listings/import` | Mock listing import |
+| POST | `/api/listings/results` | Ranked listing search |
+| POST | `/api/listings/recommendations` | Property recommendations |
+
+See [OpenAPI documentation](openapi.json) for request
+and response contracts.
+
+### Example: initial search
+
+```sh
+curl -X POST \
+  http://127.0.0.1:3001/api/listings/results \
+  -H 'Content-Type: application/json' \
+  -d '{}'
+```
+
+### Example: filtered search
+
+```sh
+curl -X POST \
+  http://127.0.0.1:3001/api/listings/results \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "city": "חולון",
+    "propertyTypes": ["דירה"],
+    "rooms": [3, 3.5, 4],
+    "maxPriceNis": 3000000,
+    "page": 1,
+    "pageSize": 20
+  }'
+```
+
+### Example: personalized recommendations
+
+```sh
+curl -X POST \
+  http://127.0.0.1:3001/api/listings/recommendations \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "city": "חולון",
+    "maxPriceNis": 3000000,
+    "strategy": "עדיפות לחניה, מעלית ומרפסת"
+  }'
+```
 
 ## Development checks
 
+With local Node.js dependencies installed:
+
 ```sh
-docker compose exec -T api sh -ec 'npm run lint && npm run typecheck && npm test'
-docker compose exec -T web sh -ec 'npm run lint && npm run typecheck && npm test'
+npm run lint
+npm run typecheck
+npm test
+npm run build
 ```
 
-Rebuild after changes to dependencies, tests, scripts or configuration. Run `docker compose stop` to stop the selected stack without deleting data.
+Alternatively, run checks inside the development container:
 
-Run local checks before opening a PR into develop. CI builds each repository independently and runs unit tests without network access. Run `scripts/smoke.sh` manually against the selected Compose stack to check service health, the web proxy, and the health endpoint; use `scripts/recovery.sh` only for deliberate manual outage checks.
+```sh
+docker compose build api
 
-For a deliberate interruption test run `sh scripts/recovery.sh` with the dev stack healthy. It stops and restarts only the dev Redis and PostgreSQL services and checks HTTP status transitions through Next.js.
+docker compose exec -T api \
+  sh -ec 'npm run lint && npm run typecheck && npm test'
+```
 
-Keep scripts/init-db.sh next to the Compose configuration under scripts/ when deploying. Compose fails early if this read-only initialization file is missing.
+Recreate the API container after rebuilding its image
+when testing updated dependencies, tests, or configuration.
+
+Automated tests use fixtures and mocked dependencies.
+They do not require a live DeepSeek API connection.
+
+Run the smoke script against a healthy Compose stack:
+
+```sh
+sh scripts/smoke.sh
+```
+
+Use the recovery script only for deliberate dependency
+interruption testing in development:
+
+```sh
+sh scripts/recovery.sh
+```
+
+## Security and reliability
+
+- Restricted runtime database credentials.
+- Separate migration credentials.
+- Development-only CSV imports.
+- Request validation and rate limiting.
+- Strict AI response validation.
+- AI request timeouts and deterministic fallback.
+- No automatic retries of failed AI requests.
+- Secrets excluded from version control.
+- Internal API and Redis ports are not publicly exposed.
+
+## Stop the application
+
+```sh
+docker compose stop
+```
+
+This stops the selected environment without deleting its data.
+
+Do not remove database volumes unless an intentional data reset
+is required.
+
+## Demonstration limitations
+
+- Listings are mock data derived from historical transactions.
+- Historical prices may not reflect current market conditions.
+- Recommendations are limited to the available dataset.
+- AI explanations may contain inaccuracies.
+- Property scores are comparative indicators, not forecasts
+  of investment performance.

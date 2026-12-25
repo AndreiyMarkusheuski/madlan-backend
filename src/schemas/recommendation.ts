@@ -3,27 +3,13 @@ import { z } from 'zod';
 export const recommendationSchema = z.strictObject({
   listingId: z.string().min(1).max(160),
 
-  reason: z.string().min(1).max(1000),
-
-  advantages: z.array(
-    z.string().min(1).max(300),
-  ).max(5),
-
-  risks: z.array(
-    z.string().min(1).max(300),
-  ).max(5),
+  reason: z.string().trim().min(1).max(1000),
 });
 
 export const recommendationAnalysisSchema = z.strictObject({
   recommendations: z.array(
     recommendationSchema,
   ).min(1).max(3),
-
-  summary: z.string().min(1).max(2000),
-
-  warnings: z.array(
-    z.string().min(1).max(500),
-  ).max(10),
 }).refine(
   ({ recommendations }) =>
     new Set(

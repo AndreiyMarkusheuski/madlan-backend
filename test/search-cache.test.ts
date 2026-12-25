@@ -1,12 +1,17 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 
+import { z } from 'zod';
+
 import { CACHE_CONFIG } from '../src/config/cache.js';
 
-import { buildSearchCacheKey } from '../src/helpers/search-cache-key.js';
+import {
+  buildSearchCacheKey,
+} from '../src/helpers/search-cache-key.js';
 
-import type { CachedSearch } from '../src/schemas/listing-search.js';
-import { searchFiltersSchema } from '../src/schemas/search-filters.js';
+import {
+  searchFiltersSchema,
+} from '../src/schemas/search-filters.js';
 
 import {
   getSearchGeneration,
@@ -15,32 +20,35 @@ import {
   writeSearchCache,
 } from '../src/services/search-cache.js';
 
-import { createMemoryCache } from './helpers/memory-cache.js';
+import {
+  createMemoryCache,
+} from './helpers/memory-cache.js';
 
 const filters = searchFiltersSchema.parse({
   city: 'חולון',
-  propertyType: 'דירה',
+  propertyTypes: ['דירה'],
   maxPriceNis: 2500000,
 });
 
-const emptyResult: CachedSearch = {
-  dataType: 'mock_historical',
+const cachedValueSchema = z.strictObject({
+  matchingCount: z.number().int().nonnegative(),
+  listings: z.array(z.string()),
+});
+
+const emptyResult: z.infer<typeof cachedValueSchema> = {
   matchingCount: 0,
   listings: [],
-  recommendations: [],
-  aiAnalysis: {
-    status: 'skipped',
-    analysis: null,
-  },
 };
 
 test('cache key ignores pagination', () => {
   const first = buildSearchCacheKey(
+    'results',
     filters,
     'generation',
   );
 
   const second = buildSearchCacheKey(
+    'results',
     {
       ...filters,
       page: 5,
@@ -54,11 +62,13 @@ test('cache key ignores pagination', () => {
 
 test('cache key changes when filters change', () => {
   const first = buildSearchCacheKey(
+    'results',
     filters,
     'generation',
   );
 
   const second = buildSearchCacheKey(
+    'results',
     {
       ...filters,
       maxPriceNis: 3000000,
@@ -71,11 +81,13 @@ test('cache key changes when filters change', () => {
 
 test('cache key changes when strategy changes', () => {
   const first = buildSearchCacheKey(
+    'recommendations',
     filters,
     'generation',
   );
 
   const second = buildSearchCacheKey(
+    'recommendations',
     {
       ...filters,
       strategy: 'Prefer properties with parking',
@@ -86,25 +98,67 @@ test('cache key changes when strategy changes', () => {
   assert.notEqual(first, second);
 });
 
-test('cache key ignores object property order', () => {
+test('results and recommendations have different cache keys', () => {
   const first = buildSearchCacheKey(
+    'results',
+    filters,
+    'generation',
+  );
+
+  const second = buildSearchCacheKey(
+    'recommendations',
+    filters,
+    'generation',
+  );
+
+  assert.notEqual(first, second);
+});
+
+test('cache key is independent of filter property order', () => {
+  const first = buildSearchCacheKey(
+    'results',
     {
-      ...filters,
-      priorities: {
-        price: 'high',
-        amenities: 'low',
-      },
+      strategy: undefined,
+      page: 1,
+      pageSize: 20,
+      minPriceNis: 100,
+      maxPriceNis: 200,
     },
     'generation',
   );
 
   const second = buildSearchCacheKey(
+    'results',
+    {
+      maxPriceNis: 200,
+      minPriceNis: 100,
+      pageSize: 20,
+      page: 1,
+      strategy: undefined,
+    },
+    'generation',
+  );
+
+  assert.equal(first, second);
+});
+
+test('cache key ignores property type and room selection order', () => {
+  const first = buildSearchCacheKey(
+    'results',
     {
       ...filters,
-      priorities: {
-        amenities: 'low',
-        price: 'high',
-      },
+      propertyTypes: ['דירה', 'דופלקס'],
+      rooms: [2, 3, 4],
+    },
+    'generation',
+  );
+
+  const second = buildSearchCacheKey(
+    'results',
+    {
+      ...filters,
+      propertyTypes: ['דופלקס', 'דירה'],
+      rooms: [4, 2, 3],
     },
     'generation',
   );
@@ -137,9 +191,18 @@ test('invalidation changes the generation and cache key', async () => {
 
   assert.ok(before);
 
-  const oldKey = buildSearchCacheKey(filters, before);
+  const oldKey = buildSearchCacheKey(
+    'results',
+    filters,
+    before,
+  );
 
-  await writeSearchCache(cache, oldKey, emptyResult);
+  await writeSearchCache(
+    cache,
+    oldKey,
+    emptyResult,
+  );
+
   await invalidateSearchCache(cache);
 
   const after = await getSearchGeneration(cache);
@@ -147,17 +210,29 @@ test('invalidation changes the generation and cache key', async () => {
   assert.ok(after);
   assert.notEqual(before, after);
 
-  const newKey = buildSearchCacheKey(filters, after);
+  const newKey = buildSearchCacheKey(
+    'results',
+    filters,
+    after,
+  );
 
   assert.notEqual(oldKey, newKey);
 
   assert.equal(
-    await readSearchCache(cache, newKey),
+    await readSearchCache(
+      cache,
+      newKey,
+      cachedValueSchema,
+    ),
     null,
   );
 
   assert.deepEqual(
-    await readSearchCache(cache, oldKey),
+    await readSearchCache(
+      cache,
+      oldKey,
+      cachedValueSchema,
+    ),
     emptyResult,
   );
 });
@@ -167,17 +242,29 @@ test('cached result expires after configured TTL', async () => {
 
   const cache = createMemoryCache(() => now);
 
-  await writeSearchCache(cache, 'search', emptyResult);
+  await writeSearchCache(
+    cache,
+    'search',
+    emptyResult,
+  );
 
   assert.deepEqual(
-    await readSearchCache(cache, 'search'),
+    await readSearchCache(
+      cache,
+      'search',
+      cachedValueSchema,
+    ),
     emptyResult,
   );
 
   now += CACHE_CONFIG.search.ttlSeconds * 1000;
 
   assert.equal(
-    await readSearchCache(cache, 'search'),
+    await readSearchCache(
+      cache,
+      'search',
+      cachedValueSchema,
+    ),
     null,
   );
 });
@@ -189,8 +276,7 @@ test('expired generation is recreated', async () => {
 
   const before = await getSearchGeneration(cache);
 
-  now +=
-    CACHE_CONFIG.search.generationTtlSeconds * 1000;
+  now += CACHE_CONFIG.search.generationTtlSeconds * 1000;
 
   const after = await getSearchGeneration(cache);
 
@@ -205,7 +291,11 @@ test('invalid JSON is ignored', async () => {
   await cache.set('search', '{invalid', 60);
 
   assert.equal(
-    await readSearchCache(cache, 'search'),
+    await readSearchCache(
+      cache,
+      'search',
+      cachedValueSchema,
+    ),
     null,
   );
 });
@@ -220,24 +310,11 @@ test('invalid cached schema is ignored', async () => {
   );
 
   assert.equal(
-    await readSearchCache(cache, 'search'),
-    null,
-  );
-});
-
-test('AI fallback is not cached', async () => {
-  const cache = createMemoryCache();
-
-  await writeSearchCache(cache, 'search', {
-    ...emptyResult,
-    aiAnalysis: {
-      status: 'fallback',
-      analysis: null,
-    },
-  });
-
-  assert.equal(
-    await cache.get('search'),
+    await readSearchCache(
+      cache,
+      'search',
+      cachedValueSchema,
+    ),
     null,
   );
 });

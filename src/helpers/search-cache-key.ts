@@ -6,6 +6,15 @@ import type {
   SearchFiltersRequest,
 } from '../schemas/search-filters.js';
 
+export type SearchCacheScope =
+  | 'results'
+  | 'recommendations';
+
+const PAGINATION_FIELDS = new Set([
+  'page',
+  'pageSize',
+]);
+
 function normalize(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(normalize);
@@ -14,11 +23,11 @@ function normalize(value: unknown): unknown {
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value)
-        .filter(([, value]) => value !== undefined)
+        .filter(([, item]) => item !== undefined)
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([key, value]) => [
+        .map(([key, item]) => [
           key,
-          normalize(value),
+          normalize(item),
         ]),
     );
   }
@@ -27,18 +36,37 @@ function normalize(value: unknown): unknown {
 }
 
 export function buildSearchCacheKey(
+  scope: SearchCacheScope,
   filters: SearchFiltersRequest,
   generation: string,
 ): string {
-  const searchParameters = Object.fromEntries(
+  const searchFilters = Object.fromEntries(
     Object.entries(filters).filter(
-      ([key]) => key !== 'page' && key !== 'pageSize',
+      ([key, value]) =>
+        !PAGINATION_FIELDS.has(key) &&
+        value !== undefined,
     ),
   );
 
+  const normalized = normalize({
+    ...searchFilters,
+
+    propertyTypes: filters.propertyTypes
+      ? [...filters.propertyTypes].sort()
+      : undefined,
+
+    rooms: filters.rooms
+      ? [...filters.rooms].sort((a, b) => a - b)
+      : undefined,
+  });
+
   const hash = createHash('sha256')
-    .update(JSON.stringify(normalize(searchParameters)))
+    .update(JSON.stringify(normalized))
     .digest('hex');
 
-  return `${CACHE_CONFIG.search.prefix}${generation}:${hash}`;
+  return [
+    `${CACHE_CONFIG.search.prefix}${generation}`,
+    scope,
+    hash,
+  ].join(':');
 }

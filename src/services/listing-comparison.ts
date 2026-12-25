@@ -5,113 +5,152 @@ import type {
   HistoricalDeal,
   ComparableDeal,
   ComparisonResult,
+  ComparisonUnavailableReason,
 } from '../types/listing-ranking.js';
 
 import { median, clamp } from '../utils/math.js';
 
-const {
-  minComparableDeals,
-  roomsTolerance,
-  neutralScore,
-} = RANKING_CONFIG.comparison;
-
-function isComparableDeal(
-  listing: Listing,
-  deal: HistoricalDeal,
-): deal is ComparableDeal {
-  return (
-    deal.dealId !== listing.sourceDealId &&
-    deal.city === listing.city &&
-    deal.propertyType === listing.propertyType &&
-    Math.abs(deal.rooms - listing.rooms) <= roomsTolerance &&
-    deal.priceNis > 0 &&
-    deal.sizeSqm !== null &&
-    deal.sizeSqm > 0
-  );
-}
-
-function unavailableComparison(
-  groupSize: number,
+function unavailable(
+  reason: ComparisonUnavailableReason,
+  groupSize = 0,
 ): ComparisonResult {
   return {
     level: 'unavailable',
+    roomsTolerance: null,
     groupSize,
     medianPricePerSqmNis: null,
     fromDate: null,
     toDate: null,
     comparableDealIds: [],
-    comparisonScore: neutralScore,
+    comparisonScore: null,
+    unavailableReason: reason,
   };
+}
+
+function getComparableDeals(
+  listing: Listing,
+  deals: readonly HistoricalDeal[],
+): ComparableDeal[] {
+  return deals.filter(
+    (deal): deal is ComparableDeal =>
+      deal.dealId !== listing.sourceDealId &&
+      deal.city === listing.city &&
+      deal.propertyType === listing.propertyType &&
+      deal.priceNis > 0 &&
+      deal.sizeSqm !== null &&
+      deal.sizeSqm > 0,
+  );
 }
 
 export function compareListing(
   listing: Listing,
   deals: readonly HistoricalDeal[],
 ): ComparisonResult {
-  const cityDeals = deals.filter(
-    (deal): deal is ComparableDeal =>
-      isComparableDeal(listing, deal),
-  );
+  const {
+    minComparableDeals,
+    neutralScore,
+    levels,
+  } = RANKING_CONFIG.comparison;
 
-  const neighborhoodDeals = listing.neighborhood
-    ? cityDeals.filter(
-        (deal) => deal.neighborhood === listing.neighborhood,
-      )
-    : [];
-
-  const hasNeighborhoodComparison =
-    neighborhoodDeals.length >= minComparableDeals;
-
-  const group = hasNeighborhoodComparison
-    ? neighborhoodDeals
-    : cityDeals;
+  const { min, max } = RANKING_CONFIG.score;
 
   if (
-    group.length < minComparableDeals ||
     listing.sizeSqm === null ||
-    listing.sizeSqm <= 0
+    listing.sizeSqm <= 0 ||
+    listing.priceNis <= 0
   ) {
-    return unavailableComparison(group.length);
+    return unavailable('missing_listing_data');
   }
 
-  const medianPricePerSqmNis = median(
-    group.map((deal) => deal.priceNis / deal.sizeSqm),
+  const candidates = getComparableDeals(
+    listing,
+    deals,
   );
 
-  if (
-    medianPricePerSqmNis === null ||
-    medianPricePerSqmNis <= 0
-  ) {
-    return unavailableComparison(group.length);
+  let largestGroupSize = 0;
+
+  for (const { level, roomsTolerance } of levels) {
+    if (
+      level === 'neighborhood' &&
+      !listing.neighborhood
+    ) {
+      continue;
+    }
+
+    const group = candidates.filter((deal) => {
+      if (
+        level === 'neighborhood' &&
+        deal.neighborhood !== listing.neighborhood
+      ) {
+        return false;
+      }
+
+      return (
+        Math.abs(deal.rooms - listing.rooms) <=
+        roomsTolerance
+      );
+    });
+
+    largestGroupSize = Math.max(
+      largestGroupSize,
+      group.length,
+    );
+
+    if (group.length < minComparableDeals) {
+      continue;
+    }
+
+    const medianPricePerSqmNis = median(
+      group.map(
+        (deal) => deal.priceNis / deal.sizeSqm,
+      ),
+    );
+
+    if (
+      medianPricePerSqmNis === null ||
+      medianPricePerSqmNis === undefined ||
+      medianPricePerSqmNis <= 0
+    ) {
+      continue;
+    }
+
+    const dates = group
+      .map((deal) =>
+        deal.dealDate.toISOString().slice(0, 10),
+      )
+      .sort();
+
+    const listingPricePerSqm =
+      listing.priceNis / listing.sizeSqm;
+
+    const deviation =
+      (
+        listingPricePerSqm /
+          medianPricePerSqmNis -
+        1
+      ) * 100;
+
+    return {
+      level,
+      roomsTolerance,
+      groupSize: group.length,
+      medianPricePerSqmNis,
+      fromDate: dates[0],
+      toDate: dates[dates.length - 1],
+      comparableDealIds: group
+        .map((deal) => deal.dealId)
+        .sort(),
+      comparisonScore: clamp(
+        neutralScore - deviation,
+        min,
+        max,
+      ),
+      unavailableReason: null,
+    };
   }
 
-  const dates = group
-    .map((deal) => deal.dealDate.toISOString().slice(0, 10))
-    .sort();
-
-  const listingPricePerSqm =
-    listing.priceNis / listing.sizeSqm;
-
-  const deviation =
-    (listingPricePerSqm / medianPricePerSqmNis - 1) * 100;
-
-  const comparisonScore = clamp(
-    neutralScore - deviation,
-    RANKING_CONFIG.score.min,
-    RANKING_CONFIG.score.max,
+  return unavailable(
+    'insufficient_deals',
+    largestGroupSize,
   );
-
-  return {
-    level: hasNeighborhoodComparison
-      ? 'neighborhood'
-      : 'city',
-    groupSize: group.length,
-    medianPricePerSqmNis,
-    fromDate: dates[0],
-    toDate: dates[dates.length - 1],
-    comparableDealIds: group
-      .map((deal) => deal.dealId)
-      .sort(),
-    comparisonScore,
-  };
 }

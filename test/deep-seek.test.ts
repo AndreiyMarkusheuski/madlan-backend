@@ -226,7 +226,7 @@ const validInput: RecommendationInput = {
 
   filters: {
     city: 'חולון',
-    propertyType: 'דירה',
+    propertyTypes: ['דירה'],
     maxPriceNis: 3000000,
   },
 
@@ -236,8 +236,9 @@ const validInput: RecommendationInput = {
   candidates: [
     {
       listingId: 'listing-1',
+      description: 'Example listing',
       city: 'חולון',
-      neighborhood: null,
+      neighborhood: 'Example neighborhood',
       propertyType: 'דירה',
       rooms: 3,
       sizeSqm: 80,
@@ -253,8 +254,10 @@ const validInput: RecommendationInput = {
       pricePerSqmNis: 25000,
 
       marketComparison: {
-        level: 'city',
+        level: 'neighborhood',
+        roomsTolerance: 0.5,
         comparableCount: 15,
+        unavailableReason: null,
         medianPricePerSqmNis: 28000,
         deviationPercent: -10.71,
         fromDate: '2023-01-01',
@@ -264,8 +267,8 @@ const validInput: RecommendationInput = {
       scores: {
         price: 90,
         comparison: 60,
-        preferences: null,
         overall: 81,
+        basis: 'combined',
       },
     },
   ],
@@ -275,14 +278,9 @@ const validRecommendation = {
   recommendations: [
     {
       listingId: 'listing-1',
-      reason: 'Attractive price relative to historical deals',
-      advantages: ['Parking', 'Elevator'],
-      risks: ['Historical data may not reflect current prices'],
+      reason: 'מחיר אטרקטיבי ביחס לעסקאות היסטוריות.',
     },
   ],
-
-  summary: 'The property offers competitive historical value.',
-  warnings: [],
 };
 
 test('valid recommendation response is accepted', async () => {
@@ -298,7 +296,7 @@ test('valid recommendation response is accepted', async () => {
   assert.deepEqual(result, validRecommendation);
 });
 
-test('default recommendations require one provider request', async () => {
+test('direct generator invocation makes one provider request without strategy', async () => {
   let calls = 0;
 
   const client = createDeepSeekClient({
