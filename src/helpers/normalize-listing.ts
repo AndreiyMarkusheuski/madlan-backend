@@ -5,7 +5,7 @@ import { listingHeaders, type ListingCsvRow } from '../schemas/csv.js';
 import type { NormalizedEntity } from '../types/normalize.js';
 
 import { clean } from '../utils/text.js';
-import { createRowSignature } from '../utils/csv.js';
+import { createRowSignature } from '../helpers/csv.js';
 import { getValidationReasons } from '../utils/validation.js';
 
 const MAX_LISTING_ID_LENGTH = 160;

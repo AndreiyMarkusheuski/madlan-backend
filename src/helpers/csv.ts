@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { parse } from 'csv-parse/sync';
-import { clean } from './text.js';
+import { clean } from '../utils/text.js';
 
 export function parseCsv<T extends string>(
   input: Buffer,

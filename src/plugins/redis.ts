@@ -3,7 +3,7 @@ import fp from 'fastify-plugin';
 
 import { env } from '../config/env.js';
 
-import { createRedisCache } from '../services/redis-cache.js';
+import { createRedisCache } from '../infrastructure/redis-cache.js';
 
 import type { RedisProbe } from '../types/health.js';
 import type { Cache } from '../types/cache.js';

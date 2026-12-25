@@ -1,5 +1,4 @@
 import { RECOMMENDATION_CONFIG } from '../config/recommendations.js';
-import { DeepSeekError } from '../errors/deep-seek-error.js';
 
 import {
   toRecommendationCandidate,
@@ -67,19 +66,21 @@ export async function resolveRecommendations<T extends Listing>(
     };
   }
 
-  const {
-    page,
-    pageSize,
-    strategy,
-    ...searchFilters
-  } = filters;
+  const searchFilters = Object.fromEntries(
+    Object.entries(filters).filter(
+      ([key]) =>
+        key !== 'page' &&
+        key !== 'pageSize' &&
+        key !== 'strategy',
+    ),
+  ) as RecommendationInput['filters'];
 
   const candidates = ranked.slice(0, maxCandidates);
 
   const input: RecommendationInput = {
     dataType: 'mock_historical',
     filters: searchFilters,
-    strategy: strategy ?? null,
+    strategy: filters.strategy ?? null,
     matchingCount: ranked.length,
     candidates: candidates.map(toRecommendationCandidate),
   };
@@ -99,7 +100,7 @@ export async function resolveRecommendations<T extends Listing>(
         const listing = candidateMap.get(listingId);
 
         if (!listing) {
-          throw new DeepSeekError('invalid_response');
+          throw new Error('AI returned an unknown listing ID');
         }
 
         return listing;
@@ -113,11 +114,7 @@ export async function resolveRecommendations<T extends Listing>(
         analysis,
       },
     };
-  } catch (error) {
-    if (!(error instanceof DeepSeekError)) {
-      throw error;
-    }
-
+  } catch {
     return {
       recommendations: fallback,
       aiAnalysis: {

@@ -30,11 +30,11 @@ export function buildSearchCacheKey(
   filters: SearchFiltersRequest,
   generation: string,
 ): string {
-  const {
-    page,
-    pageSize,
-    ...searchParameters
-  } = filters;
+  const searchParameters = Object.fromEntries(
+    Object.entries(filters).filter(
+      ([key]) => key !== 'page' && key !== 'pageSize',
+    ),
+  );
 
   const hash = createHash('sha256')
     .update(JSON.stringify(normalize(searchParameters)))

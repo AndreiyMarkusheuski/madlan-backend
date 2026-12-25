@@ -10,7 +10,7 @@ import {
   type ListingCsvRow,
 } from '../schemas/csv.js';
 
-import { parseCsv } from '../utils/csv.js';
+import { parseCsv } from '../helpers/csv.js';
 
 export type ListingInsert = Listing;
 

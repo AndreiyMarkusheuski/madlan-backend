@@ -2,7 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { AppError } from '../errors/app-error.js';
 import { ERROR_CODES } from '../errors/error-codes.js';
-import { readUpload } from '../helpers/upload.js';
+import { readUpload } from './read-upload.js';
 import { createDealRepository } from '../repositories/deal.js';
 import { importDeals } from '../services/import-deals.js';
 import { invalidateSearchCache } from '../services/search-cache.js';

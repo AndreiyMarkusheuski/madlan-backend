@@ -5,7 +5,7 @@ import {
 } from './deduplicate.js';
 
 import { dealHeaders } from '../schemas/csv.js';
-import { parseCsv } from '../utils/csv.js';
+import { parseCsv } from '../helpers/csv.js';
 import type { NormalizedDataset } from '../types/normalize.js';
 
 export function normalizeDeals(
