@@ -48,6 +48,8 @@ services:
       DATABASE_URL: postgresql://madlan_app:${APP_PASSWORD:?Set APP_PASSWORD}@postgres:5432/madlan?connection_limit=5&connect_timeout=2&pool_timeout=2
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
     healthcheck:
       <<: *health
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1))"]

@@ -1,8 +1,10 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { normalize } from '../src/helpers/normalize.js';
-
-import { headers, type CsvRow } from '../src/helpers/csv.js';
+import { normalizeDeals } from '../src/helpers/normalize-deals.js';
+import {
+  dealHeaders as headers,
+  type DealCsvRow as CsvRow,
+} from '../src/schemas/csv.js';
 
 const header = headers.join(',');
 const row = (id: string, changes: Partial<CsvRow> = {}) => {
@@ -33,7 +35,7 @@ const row = (id: string, changes: Partial<CsvRow> = {}) => {
 const csv = (...rows: string[]) => Buffer.from('\ufeff' + [header, ...rows].join('\n'));
 
 test('normalizes values and preserves unknowns, zero and month precision', () => {
-  const { deals, report } = normalize(
+  const { deals, report } = normalizeDeals(
     csv(
       row('A'),
       row('B', { city: 'ב״ש', deal_date: '2024-02-29', price_nis: '0', price_per_sqm: '10' }),
@@ -60,7 +62,7 @@ test('normalizes values and preserves unknowns, zero and month precision', () =>
 });
 
 test('merges equivalent rows and excludes every conflicting identifier', () => {
-  const { deals, report } = normalize(
+  const { deals, report } = normalizeDeals(
     csv(
       row('A'),
       row('A'),
@@ -80,7 +82,7 @@ test('merges equivalent rows and excludes every conflicting identifier', () => {
 });
 
 test('reports invalid fields and unknown booleans without discarding missing areas', () => {
-  const { deals, report } = normalize(
+  const { deals, report } = normalizeDeals(
     csv(
       row('A', { size_sqm: '', has_parking: 'unknown' }),
       row('B', { price_nis: '1,23' }),
@@ -101,7 +103,7 @@ test('reports invalid fields and unknown booleans without discarding missing are
 });
 
 test('reports unsupported dates and negative prices', () => {
-  const { deals, report } = normalize(
+  const { deals, report } = normalizeDeals(
     csv(
       row('A', { deal_date: '2024-01' }),
       row('B', { price_nis: '-1' }),
@@ -138,13 +140,13 @@ test('row validation is pure and quality counts overlap on invalid rows', () => 
     price_per_sqm: '',
     source: 'unknown',
   };
-  const { report } = normalize(csv(row('', invalid)));
+  const { report } = normalizeDeals(csv(row('', invalid)));
   assert.equal(report.invalidRows, 1);
 });
 
 test('identical invalid groups and conflicting groups are excluded without duplicate counts', () => {
   const invalid = row('A', { rooms: '0' });
-  const { deals, report } = normalize(csv(invalid, invalid, row('B'), row('B', { rooms: '0' })));
+  const { deals, report } = normalizeDeals(csv(invalid, invalid, row('B'), row('B', { rooms: '0' })));
   assert.deepEqual(deals, []);
   assert.equal(report.uniqueIds, 2);
   assert.equal(report.invalidRows, 3);
@@ -154,7 +156,7 @@ test('identical invalid groups and conflicting groups are excluded without dupli
 });
 
 test('reports invalid rows and every conflict without exposing values', () => {
-  const { deals, report } = normalize(
+  const { deals, report } = normalizeDeals(
     csv(row('A'), row('A'), row('B'), row('B', { rooms: '0' }), row('', { city: '', floor: 'bad' })),
   );
   assert.deepEqual(

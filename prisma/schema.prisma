@@ -36,3 +36,27 @@ enum DatePrecision {
   MONTH
   DAY
 }
+
+model Listing {
+  id            Int      @id @default(autoincrement())
+  listingId     String   @unique
+  sourceDealId  String
+  city          String
+  neighborhood  String?
+  street        String?
+  propertyType  String
+  rooms         Float
+  sizeSqm       Float?
+  floor         Int?
+  totalFloors   Int?
+  yearBuilt     Int?
+  condition     String?
+  hasElevator   Boolean?
+  hasParking    Boolean?
+  hasBalcony    Boolean?
+  hasSafeRoom   Boolean?
+  priceNis      Int
+  description   String
+
+  @@index([city, propertyType, rooms])
+}
